@@ -41,16 +41,27 @@ Trường hợp muốn build và chạy cả database lẫn backend trong contai
 ```bash
 docker compose up -d --build
 ```
+để tắt :
+
+```bash
+docker compose down
+```
 
 ## Kiểm tra sau khi chạy
 
 - Health check: http://localhost:8080/api/v1/health
 - Swagger UI: http://localhost:8080/swagger-ui/index.html
 
+## Database Migration (Flyway)
+
+Dự án sử dụng **Flyway** để quản lý phiên bản database:
+- Mỗi khi khởi động backend, Flyway sẽ tự động quét và áp dụng các migration mới.
+- Hibernate được thiết lập `ddl-auto: validate` để kiểm tra các Entity trong mã nguồn khớp chính xác với schema database.
+
 ## Ghi chú
 
-- Bảng trong database sẽ tự động được tạo thông qua Hibernate (ddl-auto: update).
-- Nếu muốn xóa toàn bộ dữ liệu cũ để làm lại từ đầu:
+- Toàn bộ cấu trúc bảng do Flyway kiểm soát, Hibernate chỉ kiểm tra (`validate`).
+- Nếu muốn xóa toàn bộ dữ liệu để Flyway chạy lại từ đầu:
 
 ```bash
 docker compose down -v
