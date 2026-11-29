@@ -1,0 +1,405 @@
+"use client";
+
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import {
+  ArrowLeft,
+  Fuel,
+  Gauge,
+  MapPin,
+  Settings2,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  UserCheck,
+  Users,
+} from "lucide-react";
+import {
+  calculateBookingPrice,
+  getReviewsByVehicleId,
+} from "@/services/bookingService";
+import { getVehicleById } from "@/services/vehicleService";
+import { DeliveryType, Review, Vehicle } from "@/types/rental";
+import {
+  FUEL_TYPE_LABELS,
+  TRANSMISSION_LABELS,
+  formatDateTime,
+  formatVND,
+} from "@/utils/format";
+
+function VehicleDetailContent() {
+  const params = useParams<{ id: string }>();
+  const router = useRouter();
+  const [vehicle, setVehicle] = useState<Vehicle | null>(null);
+  const [activeImgIdx, setActiveImgIdx] = useState(0);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [pickupTime, setPickupTime] = useState("2026-12-05T08:00");
+  const [returnTime, setReturnTime] = useState("2026-12-07T18:00");
+  const [deliveryType, setDeliveryType] = useState<DeliveryType>("SELF_PICKUP");
+
+  useEffect(() => {
+    const id = Number(params.id);
+    const found = getVehicleById(id);
+    if (found) {
+      setVehicle(found);
+      setReviews(getReviewsByVehicleId(id));
+    }
+  }, [params.id]);
+
+  if (!vehicle) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-14 text-center">
+        <p className="text-slate-500">Không tìm thấy thông tin xe.</p>
+        <Link
+          href="/vehicles"
+          className="mt-3 inline-block text-sm font-medium text-emerald-600 hover:underline"
+        >
+          ← Quay lại danh sách xe
+        </Link>
+      </div>
+    );
+  }
+
+  const activeImage =
+    vehicle.images[activeImgIdx]?.imageUrl || vehicle.images[0]?.imageUrl;
+
+  const priceCalc = calculateBookingPrice({
+    vehicle,
+    pickupTime,
+    returnTime,
+    deliveryType,
+  });
+
+  function handleProceedBooking() {
+    if (!vehicle) return;
+    const query = new URLSearchParams({
+      vehicleId: String(vehicle.id),
+      pickup: pickupTime,
+      return: returnTime,
+      deliveryType,
+    });
+    router.push(`/bookings/checkout?${query.toString()}`);
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-8">
+      <Link
+        href="/vehicles"
+        className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        <span>Quay lại tìm xe</span>
+      </Link>
+
+      {/* Gallery ảnh có chuyển đổi */}
+      <div className="grid gap-3 sm:grid-cols-4">
+        <div className="h-72 overflow-hidden rounded-2xl bg-slate-200 sm:col-span-3 sm:h-[400px]">
+          {activeImage && (
+            <img
+              src={activeImage}
+              alt={vehicle.modelName}
+              className="h-full w-full object-cover"
+            />
+          )}
+        </div>
+        <div className="flex gap-3 sm:flex-col">
+          {vehicle.images.map((img, idx) => (
+            <button
+              key={img.id}
+              type="button"
+              onClick={() => setActiveImgIdx(idx)}
+              className={`h-20 flex-1 overflow-hidden rounded-xl border-2 transition-all sm:h-auto ${
+                activeImgIdx === idx
+                  ? "border-emerald-600"
+                  : "border-transparent opacity-75 hover:opacity-100"
+              }`}
+            >
+              <img
+                src={img.imageUrl}
+                alt={img.imageCategory}
+                className="h-full w-full object-cover"
+              />
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-8 grid gap-8 lg:grid-cols-3">
+        <div className="space-y-8 lg:col-span-2">
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl">
+                {vehicle.brandName} {vehicle.modelName}{" "}
+                {vehicle.manufactureYear}
+              </h1>
+              <div className="flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-sm font-semibold text-amber-700">
+                <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+                <span>{vehicle.ratingAvg.toFixed(1)}</span>
+                <span className="font-normal text-slate-500">
+                  ({vehicle.tripCount} chuyến)
+                </span>
+              </div>
+            </div>
+            <p className="mt-2 flex items-center gap-1.5 text-sm text-slate-500">
+              <MapPin className="h-4 w-4 text-emerald-600" />
+              {vehicle.addressText}, {vehicle.district}, {vehicle.city} • Biển
+              số{" "}
+              <span className="font-mono font-medium text-slate-700">
+                {vehicle.licensePlate}
+              </span>
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-4">
+            <div className="flex items-center gap-2.5">
+              <Settings2 className="h-5 w-5 text-emerald-600" />
+              <div>
+                <p className="text-xs text-slate-500">Hộp số</p>
+                <p className="text-sm font-semibold">
+                  {TRANSMISSION_LABELS[vehicle.transmission]}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <Users className="h-5 w-5 text-emerald-600" />
+              <div>
+                <p className="text-xs text-slate-500">Số chỗ</p>
+                <p className="text-sm font-semibold">{vehicle.seats} chỗ</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <Fuel className="h-5 w-5 text-emerald-600" />
+              <div>
+                <p className="text-xs text-slate-500">Nhiên liệu</p>
+                <p className="text-sm font-semibold">
+                  {FUEL_TYPE_LABELS[vehicle.fuelType]}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <Gauge className="h-5 w-5 text-emerald-600" />
+              <div>
+                <p className="text-xs text-slate-500">Số km đã đi</p>
+                <p className="text-sm font-semibold">
+                  {vehicle.currentOdo.toLocaleString("vi-VN")} km
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Mô tả xe</h2>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">
+              {vehicle.description}
+            </p>
+          </div>
+
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">
+              Tiện nghi trên xe
+            </h2>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {vehicle.featureNames.map((f) => (
+                <span
+                  key={f}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700"
+                >
+                  <Sparkles className="h-4 w-4 text-emerald-600" />
+                  {f}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5">
+            <h2 className="text-lg font-semibold text-slate-900">
+              Điều khoản &amp; Phụ phí
+            </h2>
+            <ul className="mt-3 grid gap-2 text-sm text-slate-600 sm:grid-cols-2">
+              <li>
+                • Giới hạn quãng đường:{" "}
+                <strong className="text-slate-900">
+                  {vehicle.pricing.dailyKmLimit} km/ngày
+                </strong>
+              </li>
+              <li>
+                • Phí vượt giới hạn:{" "}
+                <strong className="text-slate-900">
+                  {formatVND(vehicle.pricing.extraKmFee)}/km
+                </strong>
+              </li>
+              <li>
+                • Phí quá giờ:{" "}
+                <strong className="text-slate-900">
+                  {formatVND(vehicle.pricing.overtimeHourlyFee)}/giờ
+                </strong>
+              </li>
+              <li>
+                • Giao xe tận nơi:{" "}
+                <strong className="text-slate-900">
+                  {formatVND(vehicle.pricing.deliveryFeePerKm)}/km (tối đa{" "}
+                  {vehicle.pricing.maxDeliveryKm} km)
+                </strong>
+              </li>
+            </ul>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                  <UserCheck className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="font-semibold text-slate-900">
+                    {vehicle.hostName}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Điểm uy tín: {vehicle.hostReputation}/100
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
+                <ShieldCheck className="h-3.5 w-3.5" /> Đã xác minh
+              </span>
+            </div>
+
+            <div className="mt-6 border-t border-slate-100 pt-4">
+              <h3 className="text-sm font-semibold text-slate-900">
+                Đánh giá từ khách thuê ({reviews.length})
+              </h3>
+              {reviews.length === 0 ? (
+                <p className="mt-2 text-sm text-slate-500">
+                  Chưa có đánh giá nào cho xe này.
+                </p>
+              ) : (
+                <div className="mt-3 space-y-3">
+                  {reviews.map((rev) => (
+                    <div key={rev.id} className="rounded-xl bg-slate-50 p-3.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-slate-900">
+                          {rev.reviewerName}
+                        </span>
+                        <span className="flex items-center gap-1 font-medium text-amber-600">
+                          <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                          {rev.rating}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-sm text-slate-600">
+                        {rev.comment}
+                      </p>
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        {formatDateTime(rev.createdAt)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="lg:col-span-1">
+          <div className="sticky top-20 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="border-b border-slate-100 pb-4">
+              <span className="text-2xl font-bold text-emerald-600">
+                {formatVND(vehicle.pricing.baseDailyPrice)}
+              </span>
+              <span className="text-sm text-slate-500"> / ngày</span>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-500">
+                  Thời gian nhận xe
+                </label>
+                <input
+                  type="datetime-local"
+                  value={pickupTime}
+                  onChange={(e) => setPickupTime(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-500">
+                  Thời gian trả xe
+                </label>
+                <input
+                  type="datetime-local"
+                  value={returnTime}
+                  onChange={(e) => setReturnTime(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-500">
+                  Hình thức nhận xe
+                </label>
+                <select
+                  value={deliveryType}
+                  onChange={(e) =>
+                    setDeliveryType(e.target.value as DeliveryType)
+                  }
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+                >
+                  <option value="SELF_PICKUP">Tự đến lấy xe (Miễn phí)</option>
+                  <option value="DELIVERY">Giao xe tận nơi</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="mt-5 space-y-2 border-t border-slate-100 pt-4 text-sm">
+              <div className="flex justify-between">
+                <span className="text-slate-600">
+                  Đơn giá thuê ({priceCalc.days} ngày)
+                </span>
+                <span>{formatVND(priceCalc.rentalSubtotal)}</span>
+              </div>
+              {priceCalc.deliveryFee > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Phí giao xe</span>
+                  <span>{formatVND(priceCalc.deliveryFee)}</span>
+                </div>
+              )}
+              <div className="flex justify-between">
+                <span className="text-slate-600">Phí dịch vụ (5%)</span>
+                <span>{formatVND(priceCalc.platformFee)}</span>
+              </div>
+              <div className="flex justify-between border-t border-slate-100 pt-2 text-base font-bold">
+                <span>Tổng tạm tính</span>
+                <span className="text-emerald-600">
+                  {formatVND(priceCalc.totalAmount)}
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleProceedBooking}
+              className="mt-5 w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-500"
+            >
+              Tiếp tục đặt xe
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function VehicleDetailPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-6xl px-4 py-12 text-sm text-slate-500">
+          Đang tải thông tin xe...
+        </div>
+      }
+    >
+      <VehicleDetailContent />
+    </Suspense>
+  );
+}
