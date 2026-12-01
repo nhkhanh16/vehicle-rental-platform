@@ -2,27 +2,26 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { MapPin, Search } from "lucide-react";
 import VehicleCard from "@/components/vehicles/VehicleCard";
 import { searchActiveVehicles } from "@/services/vehicleService";
 import { BODY_TYPES, BodyType } from "@/types/catalog";
-import { Vehicle } from "@/types/rental";
 import { BODY_TYPE_LABELS } from "@/utils/format";
 
 const CITIES = ["TP. Hồ Chí Minh", "Hà Nội", "Đà Nẵng"];
 
 export default function HomePage() {
   const router = useRouter();
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [selectedBody, setSelectedBody] = useState<BodyType | "">("");
   const [city, setCity] = useState("TP. Hồ Chí Minh");
   const [pickup, setPickup] = useState("2026-12-05T08:00");
   const [ret, setRet] = useState("2026-12-07T18:00");
 
-  useEffect(() => {
-    setVehicles(searchActiveVehicles({ bodyType: selectedBody }));
-  }, [selectedBody]);
+  const vehicles = useMemo(
+    () => searchActiveVehicles({ bodyType: selectedBody }),
+    [selectedBody]
+  );
 
   function handleSearch(e: React.FormEvent) {
     e.preventDefault();

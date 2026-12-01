@@ -6,28 +6,39 @@ import { FormEvent, useState } from "react";
 import { UserPlus } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useToast } from "@/components/providers/ToastProvider";
-import { UserRole } from "@/types/rental";
+import type { RegisterInput } from "@/services/authService";
 
 export default function RegisterPage() {
   const router = useRouter();
-  const { register } = useAuth();
+  const { login, register } = useAuth();
   const { showToast } = useToast();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<UserRole>("RENTER");
+  const [role, setRole] = useState<RegisterInput["role"]>("RENTER");
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
+    setSubmitting(true);
     try {
-      const created = register({ fullName, email, phone, role });
-      showToast("Đăng ký tài khoản thành công!");
-      router.push(created.role === "HOST" ? "/host/vehicles" : "/");
+      const created = await register({ fullName, email, phone, password, role });
+      try {
+        await login(created.email, password);
+        showToast("Đăng ký tài khoản thành công!");
+        router.replace(created.role === "HOST" ? "/host/vehicles" : "/");
+      } catch {
+        showToast("Tài khoản đã được tạo. Vui lòng đăng nhập.");
+        router.replace("/login");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Đăng ký thất bại");
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -41,18 +52,20 @@ export default function RegisterPage() {
       </div>
 
       {error && (
-        <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+        <div role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
           {error}
         </div>
       )}
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-4">
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-slate-700">
+          <label htmlFor="register-name" className="mb-1.5 block text-sm font-medium text-slate-700">
             Họ và tên *
           </label>
           <input
+            id="register-name"
             type="text"
+            autoComplete="name"
             required
             placeholder="Nguyễn Văn A"
             value={fullName}
@@ -62,11 +75,13 @@ export default function RegisterPage() {
         </div>
 
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-slate-700">
+          <label htmlFor="register-email" className="mb-1.5 block text-sm font-medium text-slate-700">
             Email *
           </label>
           <input
+            id="register-email"
             type="email"
+            autoComplete="username"
             required
             placeholder="you@example.com"
             value={email}
@@ -76,11 +91,14 @@ export default function RegisterPage() {
         </div>
 
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-slate-700">
+          <label htmlFor="register-phone" className="mb-1.5 block text-sm font-medium text-slate-700">
             Số điện thoại *
           </label>
           <input
+            id="register-phone"
             type="tel"
+            autoComplete="tel"
+            maxLength={20}
             required
             placeholder="0901234567"
             value={phone}
@@ -90,13 +108,16 @@ export default function RegisterPage() {
         </div>
 
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-slate-700">
+          <label htmlFor="register-password" className="mb-1.5 block text-sm font-medium text-slate-700">
             Mật khẩu *
           </label>
           <input
+            id="register-password"
             type="password"
+            autoComplete="new-password"
             required
-            minLength={6}
+            minLength={8}
+            maxLength={72}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-emerald-600 focus:outline-none"
@@ -104,12 +125,13 @@ export default function RegisterPage() {
         </div>
 
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-slate-700">
+          <label htmlFor="register-role" className="mb-1.5 block text-sm font-medium text-slate-700">
             Mục đích sử dụng
           </label>
           <select
+            id="register-role"
             value={role}
-            onChange={(e) => setRole(e.target.value as UserRole)}
+            onChange={(e) => setRole(e.target.value as RegisterInput["role"])}
             className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-emerald-600 focus:outline-none"
           >
             <option value="RENTER">Tôi muốn thuê xe</option>
@@ -119,10 +141,11 @@ export default function RegisterPage() {
 
         <button
           type="submit"
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-500"
+          disabled={submitting}
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 disabled:opacity-60"
         >
           <UserPlus className="h-4 w-4" />
-          <span>Đăng ký</span>
+          <span>{submitting ? "Đang đăng ký..." : "Đăng ký"}</span>
         </button>
       </form>
 

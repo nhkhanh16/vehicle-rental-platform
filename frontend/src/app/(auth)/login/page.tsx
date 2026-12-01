@@ -11,25 +11,33 @@ export default function LoginPage() {
   const router = useRouter();
   const { login } = useAuth();
   const { showToast } = useToast();
-  const [email, setEmail] = useState("minhkhoa@gmail.com");
-  const [password, setPassword] = useState("123456");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
+    setSubmitting(true);
     try {
-      const loggedIn = login(email);
+      const loggedIn = await login(email, password);
       showToast(`Chào mừng ${loggedIn.fullName} quay trở lại!`);
-      if (loggedIn.role === "ADMIN" || loggedIn.role === "STAFF") {
-        router.push("/admin");
+      const next = new URLSearchParams(window.location.search).get("next");
+      if (next === "/bookings/checkout" || next?.startsWith("/bookings/checkout?")) {
+        router.replace(next);
+      } else if (loggedIn.role === "ADMIN" || loggedIn.role === "STAFF") {
+        router.replace("/admin");
       } else if (loggedIn.role === "HOST") {
-        router.push("/host/vehicles");
+        router.replace("/host/vehicles");
       } else {
-        router.push("/");
+        router.replace("/");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Đăng nhập thất bại");
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -43,18 +51,20 @@ export default function LoginPage() {
       </div>
 
       {error && (
-        <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+        <div role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
           {error}
         </div>
       )}
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-4">
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-slate-700">
+          <label htmlFor="login-email" className="mb-1.5 block text-sm font-medium text-slate-700">
             Email
           </label>
           <input
+            id="login-email"
             type="email"
+            autoComplete="username"
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -63,11 +73,13 @@ export default function LoginPage() {
         </div>
 
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-slate-700">
+          <label htmlFor="login-password" className="mb-1.5 block text-sm font-medium text-slate-700">
             Mật khẩu
           </label>
           <input
+            id="login-password"
             type="password"
+            autoComplete="current-password"
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -77,36 +89,13 @@ export default function LoginPage() {
 
         <button
           type="submit"
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-500"
+          disabled={submitting}
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 disabled:opacity-60"
         >
           <LogIn className="h-4 w-4" />
-          <span>Đăng nhập</span>
+          <span>{submitting ? "Đang đăng nhập..." : "Đăng nhập"}</span>
         </button>
       </form>
-
-      <div className="mt-5 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-slate-400">
-        <button
-          type="button"
-          onClick={() => setEmail("minhkhoa@gmail.com")}
-          className="hover:text-emerald-600"
-        >
-          Khách thuê: minhkhoa@gmail.com
-        </button>
-        <button
-          type="button"
-          onClick={() => setEmail("hoangnam@gmail.com")}
-          className="hover:text-emerald-600"
-        >
-          Chủ xe: hoangnam@gmail.com
-        </button>
-        <button
-          type="button"
-          onClick={() => setEmail("admin@goride.vn")}
-          className="hover:text-emerald-600"
-        >
-          Admin: admin@goride.vn
-        </button>
-      </div>
 
       <p className="mt-6 text-center text-sm text-slate-600">
         Chưa có tài khoản?{" "}

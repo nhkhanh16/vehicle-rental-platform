@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Check, X } from "lucide-react";
 import { useToast } from "@/components/providers/ToastProvider";
 import { getAllDocuments, reviewKycDocument } from "@/services/authService";
@@ -12,13 +12,9 @@ import {
 
 export default function AdminKycPage() {
   const { showToast } = useToast();
-  const [docs, setDocs] = useState<UserDocument[]>([]);
+  const [docs, setDocs] = useState<UserDocument[]>(() => getAllDocuments());
   const [rejectingId, setRejectingId] = useState<number | null>(null);
   const [rejectReason, setRejectReason] = useState("");
-
-  useEffect(() => {
-    setDocs(getAllDocuments());
-  }, []);
 
   function handleApprove(id: number) {
     setDocs(reviewKycDocument(id, "APPROVED"));

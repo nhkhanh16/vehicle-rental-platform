@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useState } from "react";
 import { CheckCircle2, CreditCard, Tag } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useToast } from "@/components/providers/ToastProvider";
@@ -10,7 +10,6 @@ import {
   calculateBookingPrice,
   createBooking,
 } from "@/services/bookingService";
-import { loginWithEmail } from "@/services/authService";
 import { getVehicleById } from "@/services/vehicleService";
 import { DeliveryType, Vehicle } from "@/types/rental";
 import { formatVND } from "@/utils/format";
@@ -18,11 +17,13 @@ import { formatVND } from "@/utils/format";
 function CheckoutContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, ready } = useAuth();
   const { showToast } = useToast();
 
   const vehicleId = Number(searchParams.get("vehicleId") || 1);
-  const [vehicle, setVehicle] = useState<Vehicle | null>(null);
+  const [vehicle] = useState<Vehicle | null>(
+    () => getVehicleById(vehicleId) ?? null
+  );
   const [pickupTime, setPickupTime] = useState(
     searchParams.get("pickup") || "2026-12-05T08:00"
   );
@@ -34,11 +35,6 @@ function CheckoutContent() {
   );
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [promoCode, setPromoCode] = useState("WELCOME10");
-
-  useEffect(() => {
-    const found = getVehicleById(vehicleId);
-    if (found) setVehicle(found);
-  }, [vehicleId]);
 
   if (!vehicle) {
     return (
@@ -60,15 +56,24 @@ function CheckoutContent() {
   });
 
   function handleConfirm() {
-    if (!vehicle) return;
+    if (!vehicle || !ready) return;
+    if (!user) {
+      const booking = new URLSearchParams({
+        vehicleId: String(vehicleId),
+        pickup: pickupTime,
+        return: returnTime,
+        deliveryType,
+      });
+      router.push("/login?" + new URLSearchParams({ next: "/bookings/checkout?" + booking }));
+      return;
+    }
     if (deliveryType === "DELIVERY" && !deliveryAddress.trim()) {
       showToast("Vui lòng nhập địa chỉ giao xe.", "error");
       return;
     }
-    const activeUser = user || loginWithEmail("minhkhoa@gmail.com");
     const created = createBooking({
-      renterId: activeUser.id,
-      renterName: activeUser.fullName,
+      renterId: user.id,
+      renterName: user.fullName,
       vehicle,
       pickupTime,
       returnTime,
@@ -249,10 +254,11 @@ function CheckoutContent() {
             <button
               type="button"
               onClick={handleConfirm}
-              className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-500"
+              disabled={!ready}
+              className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 disabled:opacity-60"
             >
               <CreditCard className="h-4 w-4" />
-              <span>Thanh toán giữ chỗ &amp; Đặt xe</span>
+              <span>{ready && !user ? "Đăng nhập để đặt xe" : "Thanh toán giữ chỗ & Đặt xe"}</span>
             </button>
           </div>
         </div>

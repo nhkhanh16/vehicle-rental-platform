@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { RotateCcw, Search, SlidersHorizontal } from "lucide-react";
 import VehicleCard from "@/components/vehicles/VehicleCard";
@@ -13,7 +13,6 @@ import {
   TRANSMISSION_TYPES,
   TransmissionType,
 } from "@/types/catalog";
-import { Vehicle } from "@/types/rental";
 import {
   BODY_TYPE_LABELS,
   FUEL_TYPE_LABELS,
@@ -28,10 +27,9 @@ function VehiclesContent() {
   const [transmission, setTransmission] = useState<TransmissionType | "">("");
   const [fuelType, setFuelType] = useState<FuelType | "">("");
   const [minSeats, setMinSeats] = useState<number>(0);
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
 
-  useEffect(() => {
-    setVehicles(
+  const vehicles = useMemo(
+    () =>
       searchActiveVehicles({
         city,
         query,
@@ -39,9 +37,9 @@ function VehiclesContent() {
         transmission,
         fuelType,
         minSeats: minSeats || undefined,
-      })
-    );
-  }, [city, query, bodyType, transmission, fuelType, minSeats]);
+      }),
+    [city, query, bodyType, transmission, fuelType, minSeats]
+  );
 
   function resetFilters() {
     setCity("");

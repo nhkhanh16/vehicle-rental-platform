@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 import { FileCheck2, ShieldCheck, Upload } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useToast } from "@/components/providers/ToastProvider";
 import { getDocumentsByUser, submitKycDocument } from "@/services/authService";
-import { DocType, UserDocument } from "@/types/rental";
+import { DocType } from "@/types/rental";
 import {
   DOC_TYPE_LABELS,
   VERIFICATION_STATUS_META,
@@ -15,16 +15,13 @@ import {
 export default function ProfilePage() {
   const { user } = useAuth();
   const { showToast } = useToast();
-  const [docs, setDocs] = useState<UserDocument[]>([]);
+  const [refreshTick, setRefreshTick] = useState(0);
   const [docType, setDocType] = useState<DocType>("DRIVER_LICENSE");
   const [docNumber, setDocNumber] = useState("");
   const [expiryDate, setExpiryDate] = useState("2030-12-31");
 
-  useEffect(() => {
-    if (user) {
-      setDocs(getDocumentsByUser(user.id));
-    }
-  }, [user]);
+  const docs = user ? getDocumentsByUser(user.id) : [];
+  void refreshTick;
 
   if (!user) {
     return (
@@ -57,7 +54,7 @@ export default function ProfilePage() {
       expiryDate,
     });
     setDocNumber("");
-    setDocs(getDocumentsByUser(user.id));
+    setRefreshTick((n) => n + 1);
     showToast("Đã gửi hồ sơ xác minh thành công!");
   }
 
@@ -70,7 +67,7 @@ export default function ProfilePage() {
               {user.fullName}
             </h1>
             <p className="text-sm text-slate-500">
-              {user.email} • {user.phone}
+              {user.email}{user.phone && " • " + user.phone}
             </p>
           </div>
           <div className="text-right">

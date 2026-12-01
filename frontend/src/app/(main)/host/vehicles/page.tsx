@@ -1,11 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 import { Car, Plus } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useToast } from "@/components/providers/ToastProvider";
-import { loginWithEmail } from "@/services/authService";
 import {
   createHostVehicle,
   getAllVehicles,
@@ -19,7 +18,7 @@ import {
   TRANSMISSION_TYPES,
   TransmissionType,
 } from "@/types/catalog";
-import { Vehicle, VehicleStatus } from "@/types/rental";
+import { User, Vehicle, VehicleStatus } from "@/types/rental";
 import {
   BODY_TYPE_LABELS,
   FUEL_TYPE_LABELS,
@@ -29,9 +28,27 @@ import {
 } from "@/utils/format";
 
 export default function HostVehiclesPage() {
-  const { user } = useAuth();
+  const { user, ready } = useAuth();
+
+  if (!ready) return <p className="p-8 text-center text-sm" role="status">Đang kiểm tra tài khoản...</p>;
+  if (!user) {
+    return (
+      <p className="p-8 text-center text-sm">
+        Vui lòng <Link className="font-medium underline" href="/login">đăng nhập</Link> để quản lý xe.
+      </p>
+    );
+  }
+  if (user.role !== "HOST") {
+    return <p className="p-8 text-center text-sm">Trang này dành cho tài khoản chủ xe.</p>;
+  }
+  return <HostVehicleManager key={user.id} user={user} />;
+}
+
+function HostVehicleManager({ user }: { user: User }) {
   const { showToast } = useToast();
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [vehicles, setVehicles] = useState<Vehicle[]>(() =>
+    getAllVehicles().filter((vehicle) => vehicle.hostId === user.id)
+  );
   const [showForm, setShowForm] = useState(false);
 
   const [brandName, setBrandName] = useState("Honda");
@@ -50,21 +67,15 @@ export default function HostVehiclesPage() {
   const [description, setDescription] = useState("");
 
   function refresh() {
-    const activeUser = user || loginWithEmail("hoangnam@gmail.com");
-    setVehicles(getAllVehicles().filter((v) => v.hostId === activeUser.id));
+    setVehicles(getAllVehicles().filter((vehicle) => vehicle.hostId === user.id));
   }
-
-  useEffect(() => {
-    refresh();
-  }, [user]);
 
   function handleCreate(e: FormEvent) {
     e.preventDefault();
-    const activeUser = user || loginWithEmail("hoangnam@gmail.com");
     createHostVehicle({
-      hostId: activeUser.id,
-      hostName: activeUser.fullName,
-      hostReputation: activeUser.reputationScore,
+      hostId: user.id,
+      hostName: user.fullName,
+      hostReputation: user.reputationScore,
       modelId: 1,
       brandName,
       modelName,

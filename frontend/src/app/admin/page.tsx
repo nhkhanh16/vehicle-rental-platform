@@ -26,10 +26,19 @@ export default function AdminDashboardPage() {
   const [healthError, setHealthError] = useState(false);
   const [carModelCount, setCarModelCount] = useState(0);
   const [featureCount, setFeatureCount] = useState(0);
-  const [pendingVehicles, setPendingVehicles] = useState(0);
-  const [pendingKyc, setPendingKyc] = useState(0);
-  const [promoCount, setPromoCount] = useState(0);
-  const [openDisputes, setOpenDisputes] = useState(0);
+  const [pendingVehicles] = useState(
+    () => getAllVehicles().filter((v) => v.status === "PENDING").length
+  );
+  const [pendingKyc] = useState(
+    () =>
+      getAllDocuments().filter((d) => d.verificationStatus === "PENDING").length
+  );
+  const [promoCount] = useState(
+    () => getPromotions().filter((p) => p.isActive).length
+  );
+  const [openDisputes] = useState(
+    () => getDisputes().filter((d) => !d.resolvedAt).length
+  );
 
   useEffect(() => {
     checkHealth()
@@ -46,15 +55,6 @@ export default function AdminDashboardPage() {
     getFeatures()
       .then((list) => setFeatureCount(list.length))
       .catch(() => {});
-
-    setPendingVehicles(
-      getAllVehicles().filter((v) => v.status === "PENDING").length
-    );
-    setPendingKyc(
-      getAllDocuments().filter((d) => d.verificationStatus === "PENDING").length
-    );
-    setPromoCount(getPromotions().filter((p) => p.isActive).length);
-    setOpenDisputes(getDisputes().filter((d) => !d.resolvedAt).length);
   }, []);
 
   return (

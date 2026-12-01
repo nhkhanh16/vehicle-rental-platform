@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { FormEvent, Suspense, useEffect, useState } from "react";
+import { FormEvent, Suspense, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -42,9 +42,15 @@ function BookingDetailContent() {
   const { showToast } = useToast();
   const bookingId = Number(params.id);
 
-  const [booking, setBooking] = useState<Booking | null>(null);
-  const [contract, setContract] = useState<RentalContract | null>(null);
-  const [handovers, setHandovers] = useState<HandoverRecord[]>([]);
+  const [booking, setBooking] = useState<Booking | null>(
+    () => getBookingById(bookingId) ?? null
+  );
+  const [contract, setContract] = useState<RentalContract | null>(
+    () => getContractByBookingId(bookingId) ?? null
+  );
+  const [handovers, setHandovers] = useState<HandoverRecord[]>(() =>
+    getHandoversByBookingId(bookingId)
+  );
 
   const [handoverType, setHandoverType] = useState<HandoverType>("CHECK_IN");
   const [odo, setOdo] = useState(18500);
@@ -66,10 +72,6 @@ function BookingDetailContent() {
     if (c) setContract(c);
     setHandovers(getHandoversByBookingId(bookingId));
   }
-
-  useEffect(() => {
-    refresh();
-  }, [bookingId]);
 
   if (!booking) {
     return (
