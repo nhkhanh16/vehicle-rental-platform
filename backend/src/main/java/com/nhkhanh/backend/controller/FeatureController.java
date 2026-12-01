@@ -1,9 +1,11 @@
 package com.nhkhanh.backend.controller;
 
+import com.nhkhanh.backend.config.OpenApiConfig;
 import com.nhkhanh.backend.dto.FeatureRequest;
 import com.nhkhanh.backend.dto.FeatureResponse;
 import com.nhkhanh.backend.service.FeatureService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +36,7 @@ public class FeatureController {
     }
 
     @PostMapping
+    @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
     @Operation(summary = "Thêm mới một tiện nghi")
     public ResponseEntity<FeatureResponse> createFeature(@Valid @RequestBody FeatureRequest request) {
         FeatureResponse response = featureService.createFeature(request);
@@ -41,6 +44,7 @@ public class FeatureController {
     }
 
     @PutMapping("/{id}")
+    @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
     @Operation(summary = "Cập nhật thông tin tiện nghi theo ID")
     public ResponseEntity<FeatureResponse> updateFeature(
             @PathVariable Long id,
@@ -49,6 +53,7 @@ public class FeatureController {
     }
 
     @DeleteMapping("/{id}")
+    @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
     @Operation(summary = "Xóa tiện nghi theo ID")
     public ResponseEntity<Void> deleteFeature(@PathVariable Long id) {
         featureService.deleteFeature(id);

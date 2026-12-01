@@ -1,9 +1,11 @@
 package com.nhkhanh.backend.controller;
 
+import com.nhkhanh.backend.config.OpenApiConfig;
 import com.nhkhanh.backend.dto.CarModelRequest;
 import com.nhkhanh.backend.dto.CarModelResponse;
 import com.nhkhanh.backend.service.CarModelService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +36,7 @@ public class CarModelController {
     }
 
     @PostMapping
+    @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
     @Operation(summary = "Thêm mới một dòng xe")
     public ResponseEntity<CarModelResponse> createCarModel(@Valid @RequestBody CarModelRequest request) {
         CarModelResponse response = carModelService.createCarModel(request);
@@ -41,6 +44,7 @@ public class CarModelController {
     }
 
     @PutMapping("/{id}")
+    @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
     @Operation(summary = "Cập nhật thông tin dòng xe theo ID")
     public ResponseEntity<CarModelResponse> updateCarModel(
             @PathVariable Long id,
@@ -49,6 +53,7 @@ public class CarModelController {
     }
 
     @DeleteMapping("/{id}")
+    @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
     @Operation(summary = "Xóa dòng xe theo ID")
     public ResponseEntity<Void> deleteCarModel(@PathVariable Long id) {
         carModelService.deleteCarModel(id);
