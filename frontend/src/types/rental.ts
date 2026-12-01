@@ -9,9 +9,9 @@ export type VerificationStatus = "PENDING" | "APPROVED" | "REJECTED";
 export interface User {
   id: number;
   email: string;
-  phone: string;
+  phone: string | null;
   fullName: string;
-  avatarUrl?: string;
+  avatarUrl?: string | null;
   authProvider: AuthProvider;
   role: UserRole;
   status: UserStatus;

@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 import { Plus } from "lucide-react";
 import { useToast } from "@/components/providers/ToastProvider";
 import {
@@ -13,16 +13,12 @@ import { formatVND } from "@/utils/format";
 
 export default function AdminPromotionsPage() {
   const { showToast } = useToast();
-  const [promos, setPromos] = useState<Promotion[]>([]);
+  const [promos, setPromos] = useState<Promotion[]>(() => getPromotions());
   const [code, setCode] = useState("");
   const [discountType, setDiscountType] = useState<DiscountType>("PERCENT");
   const [discountValue, setDiscountValue] = useState(15);
   const [minOrderValue, setMinOrderValue] = useState(500000);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setPromos(getPromotions());
-  }, []);
 
   function handleCreate(e: FormEvent) {
     e.preventDefault();

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Bell, CheckCheck } from "lucide-react";
 import {
   getNotifications,
@@ -11,11 +11,9 @@ import { NotificationItem } from "@/types/rental";
 import { formatDateTime } from "@/utils/format";
 
 export default function NotificationsPage() {
-  const [items, setItems] = useState<NotificationItem[]>([]);
-
-  useEffect(() => {
-    setItems(getNotifications());
-  }, []);
+  const [items, setItems] = useState<NotificationItem[]>(() =>
+    getNotifications()
+  );
 
   function handleMarkRead(id: number) {
     setItems(markNotificationRead(id));

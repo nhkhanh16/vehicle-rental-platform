@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import {
   ArrowLeft,
   Fuel,
@@ -20,7 +20,7 @@ import {
   getReviewsByVehicleId,
 } from "@/services/bookingService";
 import { getVehicleById } from "@/services/vehicleService";
-import { DeliveryType, Review, Vehicle } from "@/types/rental";
+import { DeliveryType } from "@/types/rental";
 import {
   FUEL_TYPE_LABELS,
   TRANSMISSION_LABELS,
@@ -31,21 +31,13 @@ import {
 function VehicleDetailContent() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const [vehicle, setVehicle] = useState<Vehicle | null>(null);
+  const id = Number(params.id);
+  const vehicle = useMemo(() => getVehicleById(id) ?? null, [id]);
+  const reviews = useMemo(() => getReviewsByVehicleId(id), [id]);
   const [activeImgIdx, setActiveImgIdx] = useState(0);
-  const [reviews, setReviews] = useState<Review[]>([]);
   const [pickupTime, setPickupTime] = useState("2026-12-05T08:00");
   const [returnTime, setReturnTime] = useState("2026-12-07T18:00");
   const [deliveryType, setDeliveryType] = useState<DeliveryType>("SELF_PICKUP");
-
-  useEffect(() => {
-    const id = Number(params.id);
-    const found = getVehicleById(id);
-    if (found) {
-      setVehicle(found);
-      setReviews(getReviewsByVehicleId(id));
-    }
-  }, [params.id]);
 
   if (!vehicle) {
     return (

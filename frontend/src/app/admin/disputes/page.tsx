@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { useToast } from "@/components/providers/ToastProvider";
 import { getDisputes, resolveDispute } from "@/services/bookingService";
@@ -9,11 +9,9 @@ import { INCIDENT_TYPE_LABELS, formatVND } from "@/utils/format";
 
 export default function AdminDisputesPage() {
   const { showToast } = useToast();
-  const [disputes, setDisputes] = useState<IncidentDispute[]>([]);
-
-  useEffect(() => {
-    setDisputes(getDisputes());
-  }, []);
+  const [disputes, setDisputes] = useState<IncidentDispute[]>(() =>
+    getDisputes()
+  );
 
   function handleResolve(id: number, amount: number) {
     setDisputes(resolveDispute(id, "SELF_SETTLED", amount));

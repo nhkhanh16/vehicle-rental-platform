@@ -41,7 +41,27 @@ export default function AdminFeaturesPage() {
   }
 
   useEffect(() => {
-    loadFeatures();
+    let active = true;
+    getFeatures()
+      .then((data) => {
+        if (active) {
+          setFeatures(data);
+          setError(null);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : "Không thể tải danh sách"
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   async function handleSubmit(e: FormEvent) {

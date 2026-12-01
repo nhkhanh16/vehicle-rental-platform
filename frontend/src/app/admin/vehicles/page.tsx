@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Check, X } from "lucide-react";
 import { useToast } from "@/components/providers/ToastProvider";
 import { getAllVehicles, updateVehicleStatus } from "@/services/vehicleService";
@@ -9,13 +9,9 @@ import { VEHICLE_STATUS_META, formatVND } from "@/utils/format";
 
 export default function AdminVehiclesPage() {
   const { showToast } = useToast();
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [vehicles, setVehicles] = useState<Vehicle[]>(() => getAllVehicles());
   const [rejectingId, setRejectingId] = useState<number | null>(null);
   const [rejectReason, setRejectReason] = useState("");
-
-  useEffect(() => {
-    setVehicles(getAllVehicles());
-  }, []);
 
   function handleApprove(id: number) {
     setVehicles(updateVehicleStatus(id, "ACTIVE"));

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Calendar, ChevronRight } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { getBookings } from "@/services/bookingService";
@@ -14,12 +14,8 @@ import {
 
 export default function BookingsPage() {
   const { user } = useAuth();
-  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [bookings] = useState<Booking[]>(() => getBookings());
   const [tab, setTab] = useState<"ALL" | "RENTER" | "HOST">("ALL");
-
-  useEffect(() => {
-    setBookings(getBookings());
-  }, []);
 
   const filtered = bookings.filter((b) => {
     if (tab === "RENTER" && user) return b.renterId === user.id;

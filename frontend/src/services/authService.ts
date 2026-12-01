@@ -1,4 +1,4 @@
-import { SEED_DOCUMENTS, SEED_USERS } from "@/data/seed";
+import { SEED_DOCUMENTS } from "@/data/seed";
 import {
   DocType,
   User,
@@ -6,72 +6,51 @@ import {
   UserRole,
   VerificationStatus,
 } from "@/types/rental";
+import { apiRequest, ApiError } from "./apiClient";
 import { loadFromStorage, saveToStorage } from "./storage";
 
-const USERS_KEY = "goride_users";
-const CURRENT_USER_KEY = "goride_current_user";
 const DOCS_KEY = "goride_user_docs";
 
-export function getUsers(): User[] {
-  return loadFromStorage<User[]>(USERS_KEY, SEED_USERS);
-}
-
-export function getCurrentUser(): User | null {
-  if (typeof window === "undefined") return null;
+export async function getCurrentUser(signal?: AbortSignal): Promise<User | null> {
   try {
-    const raw = window.localStorage.getItem(CURRENT_USER_KEY);
-    return raw ? (JSON.parse(raw) as User) : null;
-  } catch {
-    return null;
+    return await apiRequest<User>("/auth/me", { signal });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) return null;
+    throw error;
   }
 }
 
-export function loginWithEmail(email: string): User {
-  const users = getUsers();
-  const found = users.find(
-    (u) => u.email.toLowerCase() === email.trim().toLowerCase()
-  );
-  if (!found) {
-    throw new Error("Email hoặc mật khẩu không chính xác.");
+export async function loginUser(email: string, password: string): Promise<User> {
+  try {
+    return await apiRequest<User>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      throw new Error("Email hoặc mật khẩu không chính xác.");
+    }
+    throw error;
   }
-  saveToStorage(CURRENT_USER_KEY, found);
-  return found;
 }
 
-export function registerUser(payload: {
+export interface RegisterInput {
   fullName: string;
   email: string;
   phone: string;
-  role: UserRole;
-}): User {
-  const users = getUsers();
-  if (
-    users.some((u) => u.email.toLowerCase() === payload.email.toLowerCase())
-  ) {
-    throw new Error("Email này đã tồn tại trên hệ thống.");
-  }
-
-  const newUser: User = {
-    id: Date.now(),
-    fullName: payload.fullName.trim(),
-    email: payload.email.trim(),
-    phone: payload.phone.trim(),
-    authProvider: "LOCAL",
-    role: payload.role,
-    status: "ACTIVE",
-    reputationScore: 100,
-    createdAt: new Date().toISOString(),
-  };
-
-  saveToStorage(USERS_KEY, [...users, newUser]);
-  saveToStorage(CURRENT_USER_KEY, newUser);
-  return newUser;
+  password: string;
+  role: Extract<UserRole, "RENTER" | "HOST">;
 }
 
-export function logoutUser(): void {
-  if (typeof window !== "undefined") {
-    window.localStorage.removeItem(CURRENT_USER_KEY);
-  }
+export function registerUser(payload: RegisterInput): Promise<User> {
+  return apiRequest<User>("/auth/register", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function logoutUser(): Promise<void> {
+  return apiRequest<void>("/auth/logout", { method: "POST" });
 }
 
 export function getAllDocuments(): UserDocument[] {

@@ -5,27 +5,24 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import {
   getCurrentUser,
-  loginWithEmail,
+  loginUser,
   logoutUser,
   registerUser,
+  type RegisterInput,
 } from "@/services/authService";
-import { User, UserRole } from "@/types/rental";
+import type { User } from "@/types/rental";
 
 interface AuthContextValue {
   user: User | null;
   ready: boolean;
-  login: (email: string) => User;
-  register: (payload: {
-    fullName: string;
-    email: string;
-    phone: string;
-    role: UserRole;
-  }) => User;
-  logout: () => void;
+  login: (email: string, password: string) => Promise<User>;
+  register: (payload: RegisterInput) => Promise<User>;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -33,39 +30,41 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
+  const pendingRestore = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    setUser(getCurrentUser());
-    setReady(true);
+    const controller = new AbortController();
+    pendingRestore.current = controller;
+    getCurrentUser(controller.signal)
+      .then((currentUser) => {
+        if (!controller.signal.aborted) setUser(currentUser);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setUser(null);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setReady(true);
+      });
+    return () => controller.abort();
   }, []);
 
-  const login = useCallback((email: string) => {
-    const loggedIn = loginWithEmail(email);
+  const login = useCallback(async (email: string, password: string) => {
+    const loggedIn = await loginUser(email, password);
+    pendingRestore.current?.abort();
     setUser(loggedIn);
+    setReady(true);
     return loggedIn;
   }, []);
 
-  const register = useCallback(
-    (payload: {
-      fullName: string;
-      email: string;
-      phone: string;
-      role: UserRole;
-    }) => {
-      const created = registerUser(payload);
-      setUser(created);
-      return created;
-    },
-    []
-  );
-
-  const logout = useCallback(() => {
-    logoutUser();
+  const logout = useCallback(async () => {
+    await logoutUser();
+    pendingRestore.current?.abort();
     setUser(null);
+    setReady(true);
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, ready, login, register, logout }}>
+    <AuthContext.Provider value={{ user, ready, login, register: registerUser, logout }}>
       {children}
     </AuthContext.Provider>
   );

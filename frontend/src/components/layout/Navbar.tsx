@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
 import { Bell, LogOut, User } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { getNotifications } from "@/services/bookingService";
@@ -10,23 +9,20 @@ import { getNotifications } from "@/services/bookingService";
 export default function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, logout } = useAuth();
-  const [unreadCount, setUnreadCount] = useState(0);
+  const { user, ready, logout } = useAuth();
+  const unreadCount = ready
+    ? getNotifications().filter((n) => !n.isRead).length
+    : 0;
 
-  useEffect(() => {
-    setUnreadCount(getNotifications().filter((n) => !n.isRead).length);
-  }, [pathname]);
-
-  function handleLogout() {
-    logout();
-    router.push("/");
+  async function handleLogout() {
+    await logout();
+    router.replace("/");
   }
 
   const linkClass = (href: string) =>
-    `rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-      pathname === href || (href !== "/" && pathname.startsWith(href))
-        ? "bg-zinc-900 text-white"
-        : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+    `rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${pathname === href || (href !== "/" && pathname.startsWith(href))
+      ? "bg-zinc-900 text-white"
+      : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
     }`;
 
   return (
