@@ -1,7 +1,7 @@
 import type { User, UserRole, UserStatus } from "@/types/rental";
 import { listDemoUsers, setDemoUserStatus } from "./demoAccounts";
 
-export type AdminUser = Pick<User, "id" | "email" | "fullName" | "role" | "status">;
+export type AdminUser = Pick<User, "id" | "email" | "phone" | "fullName" | "role" | "status">;
 
 export interface AdminUserFilters {
   query: string;
@@ -17,7 +17,7 @@ export async function getAdminUsers(filters: AdminUserFilters, signal: AbortSign
   return listDemoUsers().filter((user) =>
     (!filters.role || user.role === filters.role) &&
     (!filters.status || user.status === filters.status) &&
-    `${user.fullName} ${user.email}`.toLocaleLowerCase("vi").includes(query)
+    `${user.fullName} ${user.phone ?? ""} ${user.email ?? ""}`.toLocaleLowerCase("vi").includes(query)
   );
 }
 

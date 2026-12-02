@@ -24,27 +24,65 @@ export async function getCurrentUser(signal?: AbortSignal): Promise<User | null>
   }
 }
 
-export async function loginUser(email: string, password: string): Promise<User> {
-  if (DEMO_MODE) return loginDemoUser(email, password);
+export async function loginUser(phone: string, password: string): Promise<User> {
+  if (DEMO_MODE) return loginDemoUser(phone, password, "USER");
   try {
     return await apiRequest<User>("/auth/login", {
       method: "POST",
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ phone, password }),
     });
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
-      throw new Error("Email hoặc mật khẩu không chính xác.");
+      throw new Error("Số điện thoại hoặc mật khẩu không chính xác.");
+    }
+    if (error instanceof ApiError && error.status === 403) {
+      throw new Error("Tài khoản nội bộ vui lòng đăng nhập tại trang quản lý.");
+    }
+    throw error;
+  }
+}
+
+export async function loginAdmin(phone: string, password: string): Promise<User> {
+  if (DEMO_MODE) return loginDemoUser(phone, password, "ADMIN");
+  try {
+    return await apiRequest<User>("/auth/admin/login", {
+      method: "POST",
+      body: JSON.stringify({ phone, password }),
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      throw new Error("Số điện thoại hoặc mật khẩu không chính xác.");
+    }
+    if (error instanceof ApiError && error.status === 403) {
+      throw new Error("Tài khoản không có quyền truy cập trang quản lý.");
+    }
+    throw error;
+  }
+}
+
+export async function loginWithGoogle(idToken: string): Promise<User> {
+  if (DEMO_MODE) {
+    throw new Error("Đăng nhập Google cần kết nối máy chủ backend.");
+  }
+  try {
+    return await apiRequest<User>("/auth/google", {
+      method: "POST",
+      body: JSON.stringify({ idToken }),
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 403) {
+      throw new Error("Tài khoản nội bộ không thể đăng nhập bằng Google.");
     }
     throw error;
   }
 }
 
 export interface RegisterInput {
-  fullName: string;
-  email: string;
   phone: string;
+  fullName: string;
   password: string;
-  role: Extract<UserRole, "RENTER" | "HOST">;
+  confirmPassword: string;
+  role?: Extract<UserRole, "RENTER" | "HOST">;
 }
 
 export function registerUser(payload: RegisterInput): Promise<User> {
