@@ -6,6 +6,7 @@ import com.nhkhanh.backend.entity.UserRole;
 import com.nhkhanh.backend.entity.UserStatus;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 public record UserResponse(
         Long id,
@@ -15,15 +16,27 @@ public record UserResponse(
         String avatarUrl,
         AuthProvider authProvider,
         UserRole role,
+        List<UserRole> roles,
         UserStatus status,
         int reputationScore,
         LocalDateTime createdAt
 ) {
     public static UserResponse fromEntity(User user) {
+        List<UserRole> assignedRoles = user.getRoles().stream()
+                .map(role -> UserRole.valueOf(role.getName()))
+                .toList();
         return new UserResponse(
-                user.getId(), user.getEmail(), user.getPhone(), user.getFullName(), user.getAvatarUrl(),
-                user.getAuthProvider(), user.getRole(), user.getStatus(), user.getReputationScore(), user.getCreatedAt()
+                user.getId(),
+                user.getEmail(),
+                user.getPhone(),
+                user.getFullName(),
+                user.getAvatarUrl(),
+                user.getAuthProvider(),
+                user.getRole(),
+                assignedRoles,
+                user.getStatus(),
+                user.getReputationScore(),
+                user.getCreatedAt()
         );
     }
 }
-

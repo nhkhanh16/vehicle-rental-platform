@@ -1,15 +1,19 @@
 package com.nhkhanh.backend;
 
+import com.nhkhanh.backend.entity.Account;
 import com.nhkhanh.backend.entity.BodyType;
 import com.nhkhanh.backend.entity.CarModel;
 import com.nhkhanh.backend.entity.FuelType;
+import com.nhkhanh.backend.entity.Role;
 import com.nhkhanh.backend.entity.TransmissionType;
 import com.nhkhanh.backend.entity.User;
 import com.nhkhanh.backend.entity.UserRole;
 import com.nhkhanh.backend.entity.Vehicle;
 import com.nhkhanh.backend.entity.VehiclePricingRule;
 import com.nhkhanh.backend.entity.VehicleStatus;
+import com.nhkhanh.backend.repository.AccountRepository;
 import com.nhkhanh.backend.repository.CarModelRepository;
+import com.nhkhanh.backend.repository.RoleRepository;
 import com.nhkhanh.backend.repository.UserRepository;
 import com.nhkhanh.backend.repository.VehicleRepository;
 import com.nhkhanh.backend.security.JwtService;
@@ -57,13 +61,15 @@ class BookingApiTests {
     @Autowired private MockMvc mvc;
     @Autowired private JsonMapper jsonMapper;
     @Autowired private JwtService jwt;
+    @Autowired private AccountRepository accounts;
+    @Autowired private RoleRepository roles;
     @Autowired private UserRepository users;
     @Autowired private CarModelRepository models;
     @Autowired private VehicleRepository vehicles;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactionManager;
 
-    private final List<Long> createdUserIds = new ArrayList<>();
+    private final List<Long> createdAccountIds = new ArrayList<>();
     private CarModel model;
     private Vehicle vehicle;
     private String hostToken;
@@ -121,7 +127,7 @@ class BookingApiTests {
             jdbc.update("delete from vehicles where id = ?", vehicle.getId());
         }
         if (model != null) models.deleteById(model.getId());
-        users.deleteAllById(createdUserIds);
+        accounts.deleteAllById(createdAccountIds);
     }
 
     @Test
@@ -278,8 +284,12 @@ class BookingApiTests {
     }
 
     private User createUser(UserRole role) {
-        User user = users.saveAndFlush(new User(UUID.randomUUID() + "@example.test", null, null, "Booking Test", role));
-        createdUserIds.add(user.getId());
+        Account account = accounts.save(new Account(null, null));
+        User user = new User(account, "Booking Test", UUID.randomUUID() + "@example.test", null);
+        Role dbRole = roles.findByName(role.name()).orElseThrow();
+        user.addRole(dbRole);
+        user = users.saveAndFlush(user);
+        createdAccountIds.add(account.getId());
         return user;
     }
 
