@@ -1,61 +1,60 @@
 "use client";
 
-import Link from "next/link";
+import SignInRequired from "@/components/auth/SignInRequired";
+import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
+import { readMockImage } from "@/utils/mockImage";
+import { vietnamInputTime } from "@/utils/rentalTime";
 import { FormEvent, useState } from "react";
 import { FileCheck2, ShieldCheck, Upload } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useToast } from "@/components/providers/ToastProvider";
 import { getDocumentsByUser, submitKycDocument } from "@/services/authService";
-import { DocType } from "@/types/rental";
+import type { DocType, User } from "@/types/rental";
 import {
   DOC_TYPE_LABELS,
   VERIFICATION_STATUS_META,
 } from "@/utils/format";
 
 export default function ProfilePage() {
-  const { user } = useAuth();
+  const { user, ready } = useAuth();
+  const hydrated = useBrowserStorage();
+  if (!ready || !hydrated) return <p className="p-8 text-center" role="status">Đang tải hồ sơ...</p>;
+  if (!user) return <SignInRequired next="/profile" />;
+  return <Profile key={user.id} user={user} />;
+}
+
+function Profile({ user }: { user: User }) {
   const { showToast } = useToast();
-  const [refreshTick, setRefreshTick] = useState(0);
+  const [saving, setSaving] = useState(false);
   const [docType, setDocType] = useState<DocType>("DRIVER_LICENSE");
   const [docNumber, setDocNumber] = useState("");
-  const [expiryDate, setExpiryDate] = useState("2030-12-31");
+  const [expiryDate, setExpiryDate] = useState("");
+  const [today] = useState(() => vietnamInputTime(Date.now()).slice(0, 10));
 
-  const docs = user ? getDocumentsByUser(user.id) : [];
-  void refreshTick;
+  const docs = getDocumentsByUser(user.id);
+  const canSubmit = user.role === "RENTER" || user.role === "HOST";
 
-  if (!user) {
-    return (
-      <div className="mx-auto max-w-3xl px-4 py-14 text-center">
-        <p className="text-sm text-slate-500">
-          Vui lòng đăng nhập để xem hồ sơ và xác minh giấy tờ.
-        </p>
-        <Link
-          href="/login"
-          className="mt-3 inline-block rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white"
-        >
-          Đăng nhập ngay
-        </Link>
-      </div>
-    );
-  }
-
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!user) return;
-    submitKycDocument({
-      userId: user.id,
-      userName: user.fullName,
-      docType,
-      docNumber,
-      frontImageUrl:
-        "https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?w=600&auto=format&fit=crop",
-      backImageUrl:
-        "https://images.unsplash.com/photo-1554224154-26032ffc0d07?w=600&auto=format&fit=crop",
-      expiryDate,
-    });
-    setDocNumber("");
-    setRefreshTick((n) => n + 1);
-    showToast("Đã gửi hồ sơ xác minh thành công!");
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    setSaving(true);
+    try {
+      const [frontImageUrl, backImageUrl] = await Promise.all([
+        readMockImage(data.get("front") as File | null),
+        readMockImage(data.get("back") as File | null),
+      ]);
+      await submitKycDocument(user, { docType, docNumber, frontImageUrl, backImageUrl, expiryDate: expiryDate || undefined });
+      form.reset();
+      setDocNumber("");
+      setExpiryDate("");
+      showToast("Đã gửi hồ sơ xác minh mô phỏng.");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Không thể gửi hồ sơ.", "error");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -82,7 +81,7 @@ export default function ProfilePage() {
         </div>
       </div>
 
-      <form
+      {canSubmit && <form
         onSubmit={handleSubmit}
         className="rounded-2xl border border-slate-200 bg-white p-6"
       >
@@ -91,12 +90,14 @@ export default function ProfilePage() {
           <span>Xác minh giấy tờ (CCCD / Bằng lái xe)</span>
         </h2>
 
-        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+        <p className="mt-2 text-sm text-slate-600">Dùng giấy tờ mẫu vì ảnh được lưu trên trình duyệt này.</p>
+        <fieldset disabled={saving} className="mt-4 grid gap-4 sm:grid-cols-3">
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-500">
               Loại giấy tờ
             </label>
             <select
+              aria-label="Loại giấy tờ"
               value={docType}
               onChange={(e) => setDocType(e.target.value as DocType)}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
@@ -113,6 +114,10 @@ export default function ProfilePage() {
             <input
               type="text"
               required
+              aria-label="Số giấy tờ"
+              inputMode="numeric"
+              pattern="[0-9]{9,15}"
+              maxLength={15}
               placeholder="VD: 079099001234"
               value={docNumber}
               onChange={(e) => setDocNumber(e.target.value)}
@@ -126,23 +131,28 @@ export default function ProfilePage() {
             </label>
             <input
               type="date"
+              aria-label="Ngày hết hạn"
+              min={today}
               value={expiryDate}
               onChange={(e) => setExpiryDate(e.target.value)}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
-        </div>
+          <label className="text-sm">Ảnh mặt trước<input className="mt-1 w-full text-xs" name="front" type="file" accept="image/jpeg,image/png,image/webp" required /></label>
+          <label className="text-sm">Ảnh mặt sau<input className="mt-1 w-full text-xs" name="back" type="file" accept="image/jpeg,image/png,image/webp" required /></label>
+        </fieldset>
 
         <button
           type="submit"
+          disabled={saving}
           className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500"
         >
           <Upload className="h-4 w-4" />
-          <span>Gửi hồ sơ xác minh</span>
+          <span>{saving ? "Đang gửi..." : "Gửi hồ sơ xác minh"}</span>
         </button>
-      </form>
+      </form>}
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-6">
+      {canSubmit && <div className="rounded-2xl border border-slate-200 bg-white p-6">
         <h2 className="text-base font-bold text-slate-900">Hồ sơ đã nộp</h2>
         {docs.length === 0 ? (
           <p className="mt-2 text-sm text-slate-500">
@@ -178,7 +188,7 @@ export default function ProfilePage() {
             })}
           </div>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

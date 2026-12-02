@@ -1,15 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { Suspense, useMemo, useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 import {
   ArrowLeft,
   Fuel,
   Gauge,
   MapPin,
   Settings2,
-  ShieldCheck,
   Sparkles,
   Star,
   UserCheck,
@@ -17,10 +16,15 @@ import {
 } from "lucide-react";
 import {
   calculateBookingPrice,
+  canDeliver,
+  DEMO_DELIVERY_KM,
+  getBookingError,
   getReviewsByVehicleId,
 } from "@/services/bookingService";
 import { getVehicleById } from "@/services/vehicleService";
-import { DeliveryType } from "@/types/rental";
+import type { DeliveryType } from "@/types/rental";
+import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
+import { defaultRentalTimes } from "@/utils/rentalTime";
 import {
   FUEL_TYPE_LABELS,
   TRANSMISSION_LABELS,
@@ -30,16 +34,23 @@ import {
 
 function VehicleDetailContent() {
   const params = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
+  const hydrated = useBrowserStorage();
+  if (!hydrated) return <p className="p-8 text-center" role="status">Đang tải thông tin xe...</p>;
+  return <VehicleDetail key={params.id + searchParams.toString()} id={Number(params.id)} searchParams={searchParams} />;
+}
+
+function VehicleDetail({ id, searchParams }: { id: number; searchParams: URLSearchParams }) {
   const router = useRouter();
-  const id = Number(params.id);
-  const vehicle = useMemo(() => getVehicleById(id) ?? null, [id]);
-  const reviews = useMemo(() => getReviewsByVehicleId(id), [id]);
+  const vehicle = getVehicleById(id);
+  const reviews = getReviewsByVehicleId(id);
+  const [defaults] = useState(defaultRentalTimes);
   const [activeImgIdx, setActiveImgIdx] = useState(0);
-  const [pickupTime, setPickupTime] = useState("2026-12-05T08:00");
-  const [returnTime, setReturnTime] = useState("2026-12-07T18:00");
+  const [pickupTime, setPickupTime] = useState(searchParams.get("pickup") || defaults.pickup);
+  const [returnTime, setReturnTime] = useState(searchParams.get("return") || defaults.return);
   const [deliveryType, setDeliveryType] = useState<DeliveryType>("SELF_PICKUP");
 
-  if (!vehicle) {
+  if (!vehicle || vehicle.status !== "ACTIVE") {
     return (
       <div className="mx-auto max-w-6xl px-4 py-14 text-center">
         <p className="text-slate-500">Không tìm thấy thông tin xe.</p>
@@ -63,8 +74,10 @@ function VehicleDetailContent() {
     deliveryType,
   });
 
+  const bookingError = getBookingError(vehicle, pickupTime, returnTime);
+
   function handleProceedBooking() {
-    if (!vehicle) return;
+    if (!vehicle || bookingError) return;
     const query = new URLSearchParams({
       vehicleId: String(vehicle.id),
       pickup: pickupTime,
@@ -135,11 +148,7 @@ function VehicleDetailContent() {
             </div>
             <p className="mt-2 flex items-center gap-1.5 text-sm text-slate-500">
               <MapPin className="h-4 w-4 text-emerald-600" />
-              {vehicle.addressText}, {vehicle.district}, {vehicle.city} • Biển
-              số{" "}
-              <span className="font-mono font-medium text-slate-700">
-                {vehicle.licensePlate}
-              </span>
+              {vehicle.district}, {vehicle.city}
             </p>
           </div>
 
@@ -252,9 +261,6 @@ function VehicleDetailContent() {
                   </p>
                 </div>
               </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
-                <ShieldCheck className="h-3.5 w-3.5" /> Đã xác minh
-              </span>
             </div>
 
             <div className="mt-6 border-t border-slate-100 pt-4">
@@ -308,6 +314,7 @@ function VehicleDetailContent() {
                 </label>
                 <input
                   type="datetime-local"
+                  aria-label="Thời gian nhận xe"
                   value={pickupTime}
                   onChange={(e) => setPickupTime(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
@@ -320,6 +327,7 @@ function VehicleDetailContent() {
                 </label>
                 <input
                   type="datetime-local"
+                  aria-label="Thời gian trả xe"
                   value={returnTime}
                   onChange={(e) => setReturnTime(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
@@ -331,6 +339,7 @@ function VehicleDetailContent() {
                   Hình thức nhận xe
                 </label>
                 <select
+                  aria-label="Hình thức nhận xe"
                   value={deliveryType}
                   onChange={(e) =>
                     setDeliveryType(e.target.value as DeliveryType)
@@ -338,7 +347,7 @@ function VehicleDetailContent() {
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
                 >
                   <option value="SELF_PICKUP">Tự đến lấy xe (Miễn phí)</option>
-                  <option value="DELIVERY">Giao xe tận nơi</option>
+                  {canDeliver(vehicle) && <option value="DELIVERY">Giao xe tận nơi</option>}
                 </select>
               </div>
             </div>
@@ -350,9 +359,12 @@ function VehicleDetailContent() {
                 </span>
                 <span>{formatVND(priceCalc.rentalSubtotal)}</span>
               </div>
+              {priceCalc.weekendSurcharge > 0 && <div className="flex justify-between">
+                <span className="text-slate-600">Phụ phí cuối tuần</span><span>{formatVND(priceCalc.weekendSurcharge)}</span>
+              </div>}
               {priceCalc.deliveryFee > 0 && (
                 <div className="flex justify-between">
-                  <span className="text-slate-600">Phí giao xe</span>
+                  <span className="text-slate-600">Phí giao xe ({DEMO_DELIVERY_KM} km mẫu)</span>
                   <span>{formatVND(priceCalc.deliveryFee)}</span>
                 </div>
               )}
@@ -368,10 +380,12 @@ function VehicleDetailContent() {
               </div>
             </div>
 
+            {bookingError && <p className="mt-4 text-sm text-rose-700" role="status">{bookingError}</p>}
             <button
               type="button"
               onClick={handleProceedBooking}
-              className="mt-5 w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-500"
+              disabled={Boolean(bookingError)}
+              className="mt-5 w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 disabled:opacity-50"
             >
               Tiếp tục đặt xe
             </button>

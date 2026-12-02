@@ -10,7 +10,11 @@ import {
   FileCheck2,
   Sparkles,
   Tag,
+  Users,
 } from "lucide-react";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
+import { listDemoUsers } from "@/services/demoAccounts";
 import { getAllDocuments } from "@/services/authService";
 import { getDisputes, getPromotions } from "@/services/bookingService";
 import {
@@ -22,23 +26,17 @@ import { getAllVehicles } from "@/services/vehicleService";
 import { HealthStatus } from "@/types/catalog";
 
 export default function AdminDashboardPage() {
+  const { user } = useAuth();
+  useBrowserStorage();
+  const canManage = user?.role === "ADMIN";
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthError, setHealthError] = useState(false);
   const [carModelCount, setCarModelCount] = useState(0);
   const [featureCount, setFeatureCount] = useState(0);
-  const [pendingVehicles] = useState(
-    () => getAllVehicles().filter((v) => v.status === "PENDING").length
-  );
-  const [pendingKyc] = useState(
-    () =>
-      getAllDocuments().filter((d) => d.verificationStatus === "PENDING").length
-  );
-  const [promoCount] = useState(
-    () => getPromotions().filter((p) => p.isActive).length
-  );
-  const [openDisputes] = useState(
-    () => getDisputes().filter((d) => !d.resolvedAt).length
-  );
+  const pendingVehicles = getAllVehicles().filter((vehicle) => vehicle.status === "PENDING").length;
+  const pendingKyc = getAllDocuments().filter((doc) => doc.verificationStatus === "PENDING").length;
+  const promoCount = getPromotions().filter((promo) => promo.isActive).length;
+  const openDisputes = getDisputes().filter((dispute) => !dispute.resolvedAt).length;
 
   useEffect(() => {
     checkHealth()
@@ -48,6 +46,8 @@ export default function AdminDashboardPage() {
       })
       .catch(() => setHealthError(true));
 
+    if (!canManage) return;
+
     getCarModels()
       .then((list) => setCarModelCount(list.length))
       .catch(() => {});
@@ -55,7 +55,7 @@ export default function AdminDashboardPage() {
     getFeatures()
       .then((list) => setFeatureCount(list.length))
       .catch(() => {});
-  }, []);
+  }, [canManage]);
 
   return (
     <div className="space-y-6">
@@ -82,7 +82,7 @@ export default function AdminDashboardPage() {
             <div className="flex items-center gap-2">
               <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
               <span className="text-lg font-bold text-slate-900">
-                Hoạt động ổn định ({health.status})
+                {health.status === "DEMO" ? "Chế độ demo" : `Hoạt động (${health.status})`}
               </span>
             </div>
           ) : (
@@ -92,6 +92,16 @@ export default function AdminDashboardPage() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {canManage && <>
+        <Link
+          href="/admin/users"
+          className="rounded-2xl border border-slate-200 bg-white p-5 transition-colors hover:border-emerald-400"
+        >
+          <div className="flex items-center justify-between text-sm text-slate-500">
+            <span>Tài khoản demo</span><Users className="h-4 w-4 text-emerald-600" />
+          </div>
+          <p className="mt-3 text-2xl font-bold">{listDemoUsers().length}</p>
+        </Link>
         <Link
           href="/admin/car-models"
           className="rounded-2xl border border-slate-200 bg-white p-5 transition-colors hover:border-emerald-400"
@@ -118,6 +128,7 @@ export default function AdminDashboardPage() {
           </p>
         </Link>
 
+        </>}
         <Link
           href="/admin/vehicles"
           className="rounded-2xl border border-slate-200 bg-white p-5 transition-colors hover:border-emerald-400"
@@ -142,7 +153,7 @@ export default function AdminDashboardPage() {
           <p className="mt-3 text-2xl font-bold text-slate-900">{pendingKyc}</p>
         </Link>
 
-        <Link
+        {canManage && <Link
           href="/admin/promotions"
           className="rounded-2xl border border-slate-200 bg-white p-5 transition-colors hover:border-emerald-400"
         >
@@ -151,7 +162,7 @@ export default function AdminDashboardPage() {
             <Tag className="h-4 w-4 text-emerald-600" />
           </div>
           <p className="mt-3 text-2xl font-bold text-slate-900">{promoCount}</p>
-        </Link>
+        </Link>}
 
         <Link
           href="/admin/disputes"

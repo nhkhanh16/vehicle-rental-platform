@@ -1,75 +1,64 @@
 "use client";
 
-import { useState } from "react";
-import { CheckCircle2 } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { useToast } from "@/components/providers/ToastProvider";
 import { getDisputes, resolveDispute } from "@/services/bookingService";
-import { IncidentDispute } from "@/types/rental";
-import { INCIDENT_TYPE_LABELS, formatVND } from "@/utils/format";
+import type { IncidentDispute, ResolutionMethod } from "@/types/rental";
+import { INCIDENT_TYPE_LABELS, RESOLUTION_LABELS, formatDateTime, formatVND } from "@/utils/format";
 
 export default function AdminDisputesPage() {
-  const { showToast } = useToast();
-  const [disputes, setDisputes] = useState<IncidentDispute[]>(() =>
-    getDisputes()
-  );
+  useBrowserStorage();
+  const disputes = getDisputes().slice().sort((first, second) => Number(Boolean(first.resolvedAt)) - Number(Boolean(second.resolvedAt)));
+  return <div className="space-y-6">
+    <h1 className="text-2xl font-bold">Xử lý sự cố và tranh chấp</h1>
+    {disputes.length === 0 && <p className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600">Chưa có báo cáo sự cố.</p>}
+    <div className="space-y-3">{disputes.map((dispute) => <DisputeCard key={dispute.id} dispute={dispute} />)}</div>
+  </div>;
+}
 
-  function handleResolve(id: number, amount: number) {
-    setDisputes(resolveDispute(id, "SELF_SETTLED", amount));
-    showToast("Đã chốt phương án giải quyết sự cố.");
+function DisputeCard({ dispute }: { dispute: IncidentDispute }) {
+  const { user } = useAuth();
+  const { showToast } = useToast();
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!user || saving) return;
+    const data = new FormData(event.currentTarget);
+    setSaving(true);
+    try {
+      await resolveDispute(user, dispute.id, data.get("method") as ResolutionMethod, Number(data.get("amount")));
+      setEditing(false);
+      showToast("Đã lưu phương án xử lý sự cố.");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Không thể cập nhật sự cố.", "error");
+    } finally {
+      setSaving(false);
+    }
   }
 
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-          Xử lý Sự cố &amp; Tranh chấp
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Theo dõi và phân xử các báo cáo hư hỏng, phạt nguội hoặc trả xe trễ.
-        </p>
-      </div>
-
-      <div className="space-y-3">
-        {disputes.map((d) => (
-          <div
-            key={d.id}
-            className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center"
-          >
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-xs font-semibold text-slate-500">
-                  {d.bookingCode}
-                </span>
-                <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
-                  {INCIDENT_TYPE_LABELS[d.incidentType]}
-                </span>
-                {d.resolvedAt && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-                    <CheckCircle2 className="h-3 w-3" /> Đã giải quyết
-                  </span>
-                )}
-              </div>
-              <p className="mt-1 text-sm font-medium text-slate-900">
-                {d.description}
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Người báo cáo: {d.reportedByName} • Đề xuất:{" "}
-                <strong>{formatVND(d.proposedAmount)}</strong>
-              </p>
-            </div>
-
-            {!d.resolvedAt && (
-              <button
-                type="button"
-                onClick={() => handleResolve(d.id, d.proposedAmount)}
-                className="shrink-0 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-500"
-              >
-                Chốt phương án giải quyết
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
+  return <article className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="font-mono text-xs text-slate-600">{dispute.bookingCode}</span>
+      <h2 className="font-bold">{INCIDENT_TYPE_LABELS[dispute.incidentType]}</h2>
+      <span className={`rounded-full px-2 py-0.5 text-xs ${dispute.resolvedAt ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>
+        {dispute.resolvedAt ? "Đã xử lý" : "Chờ xử lý"}
+      </span>
     </div>
-  );
+    <p className="text-sm">{dispute.description}</p>
+    <p className="text-xs text-slate-600">{dispute.reportedByName} · {formatDateTime(dispute.createdAt)} · Đề xuất {formatVND(dispute.proposedAmount)}</p>
+    {dispute.resolvedAt ? <p className="text-sm font-medium">{dispute.resolutionMethod && RESOLUTION_LABELS[dispute.resolutionMethod]} · {formatVND(dispute.agreedAmount ?? 0)}</p> : editing ? (
+      <form onSubmit={submit} className="flex flex-wrap items-end gap-3 border-t border-slate-100 pt-3 text-sm">
+        <label>Phương án xử lý<select name="method" className="mt-1 block rounded-xl border border-slate-300 px-2 py-2">
+          {Object.entries(RESOLUTION_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select></label>
+        <label>Số tiền xử lý (₫)<input name="amount" type="number" min={0} required defaultValue={dispute.proposedAmount} className="mt-1 block max-w-44 rounded-xl border border-slate-300 px-2 py-2" /></label>
+        <button type="submit" disabled={saving} className="rounded-xl bg-emerald-600 px-3 py-2 font-semibold text-white disabled:opacity-50">Xác nhận xử lý</button>
+        <button type="button" disabled={saving} className="px-2 py-2 text-slate-700" onClick={() => setEditing(false)}>Hủy</button>
+      </form>
+    ) : <button type="button" className="text-sm font-medium text-emerald-800 underline" onClick={() => setEditing(true)}>Xử lý báo cáo</button>}
+  </article>;
 }

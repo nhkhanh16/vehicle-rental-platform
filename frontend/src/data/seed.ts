@@ -14,7 +14,7 @@ import {
 export const SEED_USERS: User[] = [
   {
     id: 1,
-    email: "minhkhoa@gmail.com",
+    email: "renter@demo.goride.test",
     phone: "0901234567",
     fullName: "Nguyễn Minh Khoa",
     authProvider: "LOCAL",
@@ -25,7 +25,7 @@ export const SEED_USERS: User[] = [
   },
   {
     id: 2,
-    email: "hoangnam@gmail.com",
+    email: "host@demo.goride.test",
     phone: "0912345678",
     fullName: "Trần Hoàng Nam",
     authProvider: "LOCAL",
@@ -36,11 +36,22 @@ export const SEED_USERS: User[] = [
   },
   {
     id: 3,
-    email: "admin@goride.vn",
+    email: "admin@demo.goride.test",
     phone: "0988888888",
     fullName: "Lê Quốc Anh",
     authProvider: "LOCAL",
     role: "ADMIN",
+    status: "ACTIVE",
+    reputationScore: 100,
+    createdAt: "2026-01-01T08:00:00Z",
+  },
+  {
+    id: 4,
+    email: "staff@demo.goride.test",
+    phone: null,
+    fullName: "Nhân viên GoRide",
+    authProvider: "LOCAL",
+    role: "STAFF",
     status: "ACTIVE",
     reputationScore: 100,
     createdAt: "2026-01-01T08:00:00Z",

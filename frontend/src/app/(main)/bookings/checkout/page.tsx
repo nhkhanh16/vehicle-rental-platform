@@ -5,41 +5,52 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { CheckCircle2, CreditCard, Tag } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { useToast } from "@/components/providers/ToastProvider";
 import {
   calculateBookingPrice,
+  canDeliver,
   createBooking,
+  getBookingError,
+  DEMO_DELIVERY_KM,
 } from "@/services/bookingService";
 import { getVehicleById } from "@/services/vehicleService";
-import { DeliveryType, Vehicle } from "@/types/rental";
+import type { DeliveryType } from "@/types/rental";
 import { formatVND } from "@/utils/format";
+import { defaultRentalTimes } from "@/utils/rentalTime";
 
 function CheckoutContent() {
   const searchParams = useSearchParams();
+  const hydrated = useBrowserStorage();
+  if (!hydrated) return <p className="p-8 text-center" role="status">Đang tải thông tin đặt xe...</p>;
+  return <CheckoutForm key={searchParams.toString()} searchParams={searchParams} />;
+}
+
+function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
   const router = useRouter();
   const { user, ready } = useAuth();
   const { showToast } = useToast();
 
-  const vehicleId = Number(searchParams.get("vehicleId") || 1);
-  const [vehicle] = useState<Vehicle | null>(
-    () => getVehicleById(vehicleId) ?? null
-  );
+  const vehicleId = Number(searchParams.get("vehicleId"));
+  const vehicle = getVehicleById(vehicleId);
+  const [defaults] = useState(defaultRentalTimes);
   const [pickupTime, setPickupTime] = useState(
-    searchParams.get("pickup") || "2026-12-05T08:00"
+    searchParams.get("pickup") || defaults.pickup
   );
   const [returnTime, setReturnTime] = useState(
-    searchParams.get("return") || "2026-12-07T18:00"
+    searchParams.get("return") || defaults.return
   );
   const [deliveryType, setDeliveryType] = useState<DeliveryType>(
-    (searchParams.get("deliveryType") as DeliveryType) || "SELF_PICKUP"
+    searchParams.get("deliveryType") === "DELIVERY" && vehicle && canDeliver(vehicle) ? "DELIVERY" : "SELF_PICKUP"
   );
   const [deliveryAddress, setDeliveryAddress] = useState("");
-  const [promoCode, setPromoCode] = useState("WELCOME10");
+  const [promoCode, setPromoCode] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  if (!vehicle) {
+  if (!vehicle || vehicle.status !== "ACTIVE") {
     return (
       <div className="mx-auto max-w-3xl px-4 py-14 text-center text-sm text-slate-500">
-        Không tìm thấy thông tin xe.{" "}
+        Xe không còn mở lịch cho thuê.{" "}
         <Link href="/vehicles" className="text-emerald-600 underline">
           Chọn xe khác
         </Link>
@@ -54,9 +65,12 @@ function CheckoutContent() {
     deliveryType,
     promoCode,
   });
+  const eligibilityError = user && ((!['RENTER', 'HOST'].includes(user.role)) || user.id === vehicle.hostId || user.status !== "ACTIVE")
+    ? "Tài khoản này không thể đặt xe này." : null;
+  const bookingError = eligibilityError || getBookingError(vehicle, pickupTime, returnTime);
 
-  function handleConfirm() {
-    if (!vehicle || !ready) return;
+  async function handleConfirm() {
+    if (!vehicle || !ready || submitting || bookingError || calc.promoError) return;
     if (!user) {
       const booking = new URLSearchParams({
         vehicleId: String(vehicleId),
@@ -71,46 +85,41 @@ function CheckoutContent() {
       showToast("Vui lòng nhập địa chỉ giao xe.", "error");
       return;
     }
-    const created = createBooking({
-      renterId: user.id,
-      renterName: user.fullName,
-      vehicle,
-      pickupTime,
-      returnTime,
-      deliveryType,
-      deliveryAddress:
-        deliveryType === "DELIVERY" ? deliveryAddress : undefined,
-      promoCode,
-    });
-    showToast(`Đặt xe thành công! Mã đơn: ${created.bookingCode}`);
-    router.push(`/bookings/${created.id}`);
+    setSubmitting(true);
+    try {
+      const created = await createBooking(user, { vehicleId, pickupTime, returnTime, deliveryType, deliveryAddress, promoCode });
+      showToast(`Đã tạo đơn mô phỏng ${created.bookingCode}.`);
+      router.push(`/bookings/${created.id}`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Không thể tạo đơn.", "error");
+      setSubmitting(false);
+    }
   }
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
       <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-        Xác nhận &amp; Thanh toán giữ chỗ
+        Xác nhận đặt xe
       </h1>
       <p className="mt-1 text-sm text-slate-500">
-        Kiểm tra lại lịch trình, áp dụng mã ưu đãi và thanh toán tiền cọc giữ
-        xe.
+        Kiểm tra lại lịch trình và chi phí trước khi tạo đơn mô phỏng.
       </p>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
           <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4">
-            <img
+            {vehicle.images[0] && <img
               src={vehicle.images[0]?.imageUrl}
               alt={vehicle.modelName}
               className="h-20 w-28 rounded-xl object-cover"
-            />
+            />}
             <div>
               <h2 className="font-bold text-slate-900">
                 {vehicle.brandName} {vehicle.modelName}{" "}
                 {vehicle.manufactureYear}
               </h2>
               <p className="text-xs text-slate-500">
-                Chủ xe: {vehicle.hostName} • Biển số: {vehicle.licensePlate}
+                Chủ xe: {vehicle.hostName}
               </p>
               <p className="mt-1 text-xs text-slate-500">
                 {vehicle.district}, {vehicle.city}
@@ -124,22 +133,24 @@ function CheckoutContent() {
             </h3>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-500">
+                <label htmlFor="checkout-pickup" className="mb-1 block text-xs font-medium text-slate-500">
                   Nhận xe
                 </label>
                 <input
                   type="datetime-local"
+                  id="checkout-pickup"
                   value={pickupTime}
                   onChange={(e) => setPickupTime(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-500">
+                <label htmlFor="checkout-return" className="mb-1 block text-xs font-medium text-slate-500">
                   Trả xe
                 </label>
                 <input
                   type="datetime-local"
+                  id="checkout-return"
                   value={returnTime}
                   onChange={(e) => setReturnTime(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
@@ -148,10 +159,11 @@ function CheckoutContent() {
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-500">
+              <label htmlFor="checkout-delivery" className="mb-1 block text-xs font-medium text-slate-500">
                 Hình thức giao nhận
               </label>
               <select
+                id="checkout-delivery"
                 value={deliveryType}
                 onChange={(e) =>
                   setDeliveryType(e.target.value as DeliveryType)
@@ -159,19 +171,20 @@ function CheckoutContent() {
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
               >
                 <option value="SELF_PICKUP">
-                  Khách tự đến nhận tại {vehicle.addressText}
+                  Tự nhận xe tại {vehicle.district}
                 </option>
-                <option value="DELIVERY">Giao xe tận nơi</option>
+                {canDeliver(vehicle) && <option value="DELIVERY">Giao xe tận nơi</option>}
               </select>
             </div>
 
             {deliveryType === "DELIVERY" && (
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-500">
+                <label htmlFor="checkout-address" className="mb-1 block text-xs font-medium text-slate-500">
                   Địa chỉ giao xe *
                 </label>
                 <input
                   type="text"
+                  id="checkout-address"
                   placeholder="Nhập địa chỉ nhận xe..."
                   value={deliveryAddress}
                   onChange={(e) => setDeliveryAddress(e.target.value)}
@@ -189,6 +202,7 @@ function CheckoutContent() {
             <div className="mt-3 flex gap-2">
               <input
                 type="text"
+                aria-label="Mã khuyến mãi"
                 placeholder="Nhập mã ưu đãi (VD: WELCOME10)"
                 value={promoCode}
                 onChange={(e) => setPromoCode(e.target.value)}
@@ -218,10 +232,13 @@ function CheckoutContent() {
               </div>
               {calc.deliveryFee > 0 && (
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Phí giao xe</span>
+                  <span className="text-slate-500">Phí giao xe ({DEMO_DELIVERY_KM} km mẫu)</span>
                   <span>{formatVND(calc.deliveryFee)}</span>
                 </div>
               )}
+              {calc.weekendSurcharge > 0 && <div className="flex justify-between">
+                <span className="text-slate-500">Phụ phí cuối tuần</span><span>{formatVND(calc.weekendSurcharge)}</span>
+              </div>}
               <div className="flex justify-between">
                 <span className="text-slate-500">Phí dịch vụ (5%)</span>
                 <span>{formatVND(calc.platformFee)}</span>
@@ -241,7 +258,7 @@ function CheckoutContent() {
             <div className="mt-4 space-y-1.5 rounded-xl bg-emerald-50 p-3.5 text-xs">
               <div className="flex justify-between font-semibold text-emerald-800">
                 <span>
-                  Cọc giữ chỗ online ({vehicle.pricing.reservationDepositPct}%)
+                  Tiền cọc mô phỏng ({vehicle.pricing.reservationDepositPct}%)
                 </span>
                 <span>{formatVND(calc.onlineHoldAmount)}</span>
               </div>
@@ -251,14 +268,15 @@ function CheckoutContent() {
               </div>
             </div>
 
+            {bookingError && <p className="mt-4 text-sm text-rose-700" role="status">{bookingError}</p>}
             <button
               type="button"
               onClick={handleConfirm}
-              disabled={!ready}
+              disabled={!ready || submitting || Boolean(bookingError || calc.promoError)}
               className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 disabled:opacity-60"
             >
               <CreditCard className="h-4 w-4" />
-              <span>{ready && !user ? "Đăng nhập để đặt xe" : "Thanh toán giữ chỗ & Đặt xe"}</span>
+              <span>{submitting ? "Đang tạo đơn..." : !user ? "Đăng nhập để đặt xe" : "Đặt xe mô phỏng"}</span>
             </button>
           </div>
         </div>

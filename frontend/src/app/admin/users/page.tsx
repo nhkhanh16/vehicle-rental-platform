@@ -47,10 +47,10 @@ export default function AdminUsersPage() {
       </p>
     );
   }
-  return <AccountManager key={user.id} currentUserId={user.id} />;
+  return <AccountManager key={user.id} currentUserEmail={user.email} />;
 }
 
-function AccountManager({ currentUserId }: { currentUserId: number }) {
+function AccountManager({ currentUserEmail }: { currentUserEmail: string }) {
   const { showToast } = useToast();
   const [draft, setDraft] = useState(EMPTY_FILTERS);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
@@ -105,6 +105,7 @@ function AccountManager({ currentUserId }: { currentUserId: number }) {
   return (
     <section className="space-y-5">
       <h1 className="text-2xl font-bold tracking-tight text-slate-900">Quản lý tài khoản</h1>
+      <p className="text-sm text-slate-600">Danh sách tài khoản demo. Thay đổi trạng thái chỉ áp dụng cho dữ liệu mô phỏng.</p>
 
       <form onSubmit={applyFilters} className="rounded-2xl border border-slate-200 bg-white p-4">
         <fieldset disabled={updating} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_auto] lg:items-end">
@@ -201,7 +202,7 @@ function AccountManager({ currentUserId }: { currentUserId: number }) {
                       </span>
                     </td>
                     <td className="px-4 py-3">
-                      {account.id === currentUserId ? (
+                      {account.email === currentUserEmail ? (
                         <span className="whitespace-nowrap text-xs text-slate-500">Tài khoản của bạn</span>
                       ) : pendingAction?.user.id === account.id ? (
                         <div className="min-w-48 space-y-2">

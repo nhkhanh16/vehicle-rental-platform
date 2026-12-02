@@ -19,11 +19,11 @@ import {
 const menuItems = [
   { href: "/admin", label: "Tổng quan", icon: LayoutDashboard },
   { href: "/admin/users", label: "Tài khoản", icon: Users, adminOnly: true },
-  { href: "/admin/car-models", label: "Dòng xe", icon: Car },
-  { href: "/admin/features", label: "Tiện nghi", icon: Sparkles },
+  { href: "/admin/car-models", label: "Dòng xe", icon: Car, adminOnly: true },
+  { href: "/admin/features", label: "Tiện nghi", icon: Sparkles, adminOnly: true },
   { href: "/admin/vehicles", label: "Duyệt xe", icon: CarFront },
   { href: "/admin/kyc", label: "Duyệt KYC", icon: FileCheck2 },
-  { href: "/admin/promotions", label: "Khuyến mãi", icon: Tag },
+  { href: "/admin/promotions", label: "Khuyến mãi", icon: Tag, adminOnly: true },
   { href: "/admin/disputes", label: "Sự cố", icon: AlertTriangle },
 ];
 
@@ -47,6 +47,7 @@ export default function AdminSidebar() {
             <Link
               key={item.href}
               href={item.href}
+              aria-current={isActive ? "page" : undefined}
               className={`flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
                 isActive
                   ? "bg-zinc-900 text-white"

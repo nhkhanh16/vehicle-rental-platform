@@ -1,10 +1,13 @@
 "use client";
 
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { RotateCcw, Search, SlidersHorizontal } from "lucide-react";
 import VehicleCard from "@/components/vehicles/VehicleCard";
 import { searchActiveVehicles } from "@/services/vehicleService";
+import { getBookingError } from "@/services/bookingService";
+import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
+import { rentalPeriodError } from "@/utils/rentalTime";
 import {
   BODY_TYPES,
   BodyType,
@@ -21,6 +24,13 @@ import {
 
 function VehiclesContent() {
   const searchParams = useSearchParams();
+  return <VehicleSearch key={searchParams.toString()} searchParams={searchParams} />;
+}
+
+function VehicleSearch({ searchParams }: { searchParams: URLSearchParams }) {
+  const hydrated = useBrowserStorage();
+  const [pickup, setPickup] = useState(searchParams.get("pickup") || "");
+  const [dropoff, setDropoff] = useState(searchParams.get("return") || "");
   const [city, setCity] = useState(searchParams.get("city") || "");
   const [query, setQuery] = useState("");
   const [bodyType, setBodyType] = useState<BodyType | "">("");
@@ -28,20 +38,14 @@ function VehiclesContent() {
   const [fuelType, setFuelType] = useState<FuelType | "">("");
   const [minSeats, setMinSeats] = useState<number>(0);
 
-  const vehicles = useMemo(
-    () =>
-      searchActiveVehicles({
-        city,
-        query,
-        bodyType,
-        transmission,
-        fuelType,
-        minSeats: minSeats || undefined,
-      }),
-    [city, query, bodyType, transmission, fuelType, minSeats]
-  );
+  const periodError = pickup || dropoff ? rentalPeriodError(pickup, dropoff) : null;
+  const vehicles = hydrated && !periodError ? searchActiveVehicles({
+    city, query, bodyType, transmission, fuelType, minSeats,
+  }).filter((vehicle) => !pickup || !getBookingError(vehicle, pickup, dropoff)) : [];
 
   function resetFilters() {
+    setPickup("");
+    setDropoff("");
     setCity("");
     setQuery("");
     setBodyType("");
@@ -56,6 +60,7 @@ function VehiclesContent() {
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">
           Tìm kiếm xe tự lái
         </h1>
+        {periodError && <p className="mt-1 text-sm text-rose-700" role="status">{periodError}</p>}
         <p className="mt-1 text-sm text-slate-500">
           Hiện có <span className="font-semibold text-slate-900">{vehicles.length}</span>{" "}
           xe phù hợp sẵn sàng phục vụ
@@ -79,6 +84,13 @@ function VehiclesContent() {
             </button>
           </div>
 
+          <label className="block text-xs font-medium text-slate-600">Nhận xe
+            <input type="datetime-local" value={pickup} onChange={(event) => setPickup(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">Trả xe
+            <input type="datetime-local" value={dropoff} onChange={(event) => setDropoff(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+          </label>
+
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-500">
               Tên xe hoặc quận/huyện
@@ -87,6 +99,7 @@ function VehiclesContent() {
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
               <input
                 type="text"
+                aria-label="Tên xe hoặc quận/huyện"
                 placeholder="VD: Camry, Quận 7..."
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -100,6 +113,7 @@ function VehiclesContent() {
               Thành phố
             </label>
             <select
+              aria-label="Thành phố"
               value={city}
               onChange={(e) => setCity(e.target.value)}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
@@ -116,6 +130,7 @@ function VehiclesContent() {
               Kiểu dáng
             </label>
             <select
+              aria-label="Kiểu dáng"
               value={bodyType}
               onChange={(e) => setBodyType(e.target.value as BodyType | "")}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
@@ -134,6 +149,7 @@ function VehiclesContent() {
               Hộp số
             </label>
             <select
+              aria-label="Hộp số"
               value={transmission}
               onChange={(e) =>
                 setTransmission(e.target.value as TransmissionType | "")
@@ -154,6 +170,7 @@ function VehiclesContent() {
               Nhiên liệu
             </label>
             <select
+              aria-label="Nhiên liệu"
               value={fuelType}
               onChange={(e) => setFuelType(e.target.value as FuelType | "")}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
@@ -172,6 +189,7 @@ function VehiclesContent() {
               Số chỗ tối thiểu
             </label>
             <select
+              aria-label="Số chỗ tối thiểu"
               value={minSeats}
               onChange={(e) => setMinSeats(Number(e.target.value))}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
@@ -201,7 +219,7 @@ function VehiclesContent() {
           ) : (
             <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
               {vehicles.map((v) => (
-                <VehicleCard key={v.id} vehicle={v} />
+                <VehicleCard key={v.id} vehicle={v} period={pickup ? { pickup, return: dropoff } : undefined} />
               ))}
             </div>
           )}
