@@ -61,6 +61,12 @@ export interface VehiclePricingRule {
   reservationDepositPct: number;
 }
 
+export interface VehicleAvailabilityBlock {
+  id: number;
+  start: string;
+  end: string;
+}
+
 export interface Vehicle {
   id: number;
   hostId: number;
@@ -88,6 +94,7 @@ export interface Vehicle {
   pricing: VehiclePricingRule;
   ratingAvg: number;
   tripCount: number;
+  availabilityBlocks?: VehicleAvailabilityBlock[];
 }
 
 export type DiscountType = "PERCENT" | "FIXED";
@@ -187,6 +194,7 @@ export interface IncidentDispute {
   renterConfirmed: boolean;
   resolutionMethod?: ResolutionMethod;
   resolvedAt?: string;
+  previousBookingStatus?: Extract<BookingStatus, "IN_PROGRESS" | "COMPLETED">;
   createdAt: string;
 }
 
@@ -207,5 +215,6 @@ export interface NotificationItem {
   title: string;
   content: string;
   isRead: boolean;
+  bookingId?: number;
   createdAt: string;
 }

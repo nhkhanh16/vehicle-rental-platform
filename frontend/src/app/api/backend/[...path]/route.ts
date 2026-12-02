@@ -52,7 +52,8 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
   }
 
   const headers = new Headers({ Accept: "application/json" });
-  const requiresSession = path === "auth/me" || (method !== "GET" && !path.startsWith("auth/"));
+  const requiresSession = path === "auth/me" ||
+    (method !== "GET" && !path.startsWith("auth/"));
   if (requiresSession) {
     const token = request.cookies.get(SESSION_COOKIE)?.value;
     if (!token) return errorResponse("Vui lòng đăng nhập để tiếp tục.", 401);

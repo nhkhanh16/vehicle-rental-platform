@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
+import AdminAccess from "@/components/auth/AdminAccess";
 import { useToast } from "@/components/providers/ToastProvider";
 import {
   createCarModel,
@@ -35,6 +36,10 @@ const EMPTY_FORM: CarModelRequest = {
 };
 
 export default function AdminCarModelsPage() {
+  return <AdminAccess adminOnly><CarModelManager /></AdminAccess>;
+}
+
+function CarModelManager() {
   const { showToast } = useToast();
   const [models, setModels] = useState<CarModel[]>([]);
   const [form, setForm] = useState<CarModelRequest>(EMPTY_FORM);

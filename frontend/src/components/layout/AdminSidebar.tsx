@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import LogoutButton from "@/components/auth/LogoutButton";
+import { useAuth } from "@/components/providers/AuthProvider";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -12,20 +13,24 @@ import {
   LayoutDashboard,
   Sparkles,
   Tag,
+  Users,
 } from "lucide-react";
 
 const menuItems = [
   { href: "/admin", label: "Tổng quan", icon: LayoutDashboard },
-  { href: "/admin/car-models", label: "Dòng xe", icon: Car },
-  { href: "/admin/features", label: "Tiện nghi", icon: Sparkles },
+  { href: "/admin/users", label: "Tài khoản", icon: Users, adminOnly: true },
+  { href: "/admin/car-models", label: "Dòng xe", icon: Car, adminOnly: true },
+  { href: "/admin/features", label: "Tiện nghi", icon: Sparkles, adminOnly: true },
   { href: "/admin/vehicles", label: "Duyệt xe", icon: CarFront },
   { href: "/admin/kyc", label: "Duyệt KYC", icon: FileCheck2 },
-  { href: "/admin/promotions", label: "Khuyến mãi", icon: Tag },
+  { href: "/admin/promotions", label: "Khuyến mãi", icon: Tag, adminOnly: true },
   { href: "/admin/disputes", label: "Sự cố", icon: AlertTriangle },
 ];
 
 export default function AdminSidebar() {
   const pathname = usePathname();
+  const { user } = useAuth();
+  const visibleItems = menuItems.filter((item) => !item.adminOnly || user?.role === "ADMIN");
 
   return (
     <aside className="flex w-full flex-col border-b border-zinc-200 bg-white md:w-60 md:shrink-0 md:border-r md:border-b-0">
@@ -35,13 +40,14 @@ export default function AdminSidebar() {
       </div>
 
       <nav className="flex flex-1 flex-row gap-1 overflow-x-auto p-3 md:flex-col">
-        {menuItems.map((item) => {
+        {visibleItems.map((item) => {
           const Icon = item.icon;
           const isActive = pathname === item.href;
           return (
             <Link
               key={item.href}
               href={item.href}
+              aria-current={isActive ? "page" : undefined}
               className={`flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
                 isActive
                   ? "bg-zinc-900 text-white"

@@ -2,12 +2,15 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { MapPin, Search } from "lucide-react";
 import VehicleCard from "@/components/vehicles/VehicleCard";
 import { searchActiveVehicles } from "@/services/vehicleService";
 import { BODY_TYPES, BodyType } from "@/types/catalog";
 import { BODY_TYPE_LABELS } from "@/utils/format";
+import { rentalPeriodError } from "@/utils/rentalTime";
+import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
+import { useAuth } from "@/components/providers/AuthProvider";
 
 const CITIES = ["TP. Hồ Chí Minh", "Hà Nội", "Đà Nẵng"];
 
@@ -15,21 +18,20 @@ export default function HomePage() {
   const router = useRouter();
   const [selectedBody, setSelectedBody] = useState<BodyType | "">("");
   const [city, setCity] = useState("TP. Hồ Chí Minh");
-  const [pickup, setPickup] = useState("2026-12-05T08:00");
-  const [ret, setRet] = useState("2026-12-07T18:00");
-
-  const vehicles = useMemo(
-    () => searchActiveVehicles({ bodyType: selectedBody }),
-    [selectedBody]
-  );
+  const [pickup, setPickup] = useState("");
+  const [ret, setRet] = useState("");
+  const [periodError, setPeriodError] = useState<string | null>(null);
+  const { user } = useAuth();
+  const hydrated = useBrowserStorage();
+  const vehicles = hydrated ? searchActiveVehicles({ bodyType: selectedBody }) : [];
 
   function handleSearch(e: React.FormEvent) {
     e.preventDefault();
-    const params = new URLSearchParams({
-      city,
-      pickup,
-      return: ret,
-    });
+    const error = pickup || ret ? rentalPeriodError(pickup, ret) : null;
+    setPeriodError(error);
+    if (error) return;
+    const params = new URLSearchParams({ city });
+    if (pickup && ret) { params.set("pickup", pickup); params.set("return", ret); }
     router.push(`/vehicles?${params.toString()}`);
   }
 
@@ -61,6 +63,7 @@ export default function HomePage() {
                   Thành phố
                 </label>
                 <select
+                  aria-label="Thành phố"
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
                   className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm focus:border-zinc-900 focus:outline-none"
@@ -80,6 +83,7 @@ export default function HomePage() {
                 </label>
                 <input
                   type="datetime-local"
+                  aria-label="Nhận xe"
                   value={pickup}
                   onChange={(e) => setPickup(e.target.value)}
                   className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-900 focus:outline-none"
@@ -92,6 +96,7 @@ export default function HomePage() {
                 </label>
                 <input
                   type="datetime-local"
+                  aria-label="Trả xe"
                   value={ret}
                   onChange={(e) => setRet(e.target.value)}
                   className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-900 focus:outline-none"
@@ -107,6 +112,7 @@ export default function HomePage() {
                   <span>Tìm xe ngay</span>
                 </button>
               </div>
+              {periodError && <p className="text-sm text-rose-700 sm:col-span-2" role="alert">{periodError}</p>}
             </form>
           </div>
 
@@ -193,7 +199,7 @@ export default function HomePage() {
       {/* Lối tắt chức năng */}
       <section className="grid gap-4 sm:grid-cols-2">
         <Link
-          href="/host/vehicles"
+          href={user?.role === "HOST" ? "/host/vehicles" : "/register"}
           className="rounded-lg border border-zinc-200 bg-white p-5 transition-colors hover:border-zinc-400"
         >
           <h3 className="text-sm font-semibold text-zinc-900">

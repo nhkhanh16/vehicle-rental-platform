@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useState } from "react";
 import { Calendar, ChevronRight } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
-import { getBookings } from "@/services/bookingService";
-import { Booking } from "@/types/rental";
+import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
+import SignInRequired from "@/components/auth/SignInRequired";
+import { getBookingRole, getUserBookings } from "@/services/bookingService";
 import {
   BOOKING_STATUS_META,
   formatDateTime,
@@ -13,15 +14,15 @@ import {
 } from "@/utils/format";
 
 export default function BookingsPage() {
-  const { user } = useAuth();
-  const [bookings] = useState<Booking[]>(() => getBookings());
+  const { user, ready } = useAuth();
+  const hydrated = useBrowserStorage();
   const [tab, setTab] = useState<"ALL" | "RENTER" | "HOST">("ALL");
 
-  const filtered = bookings.filter((b) => {
-    if (tab === "RENTER" && user) return b.renterId === user.id;
-    if (tab === "HOST" && user) return b.hostId === user.id;
-    return true;
-  });
+  if (!ready || !hydrated) return <p className="p-8 text-center" role="status">Đang tải chuyến đi...</p>;
+  if (!user) return <SignInRequired next="/bookings" />;
+  const tabs = user.role === "HOST" ? (["ALL", "RENTER", "HOST"] as const) : (["ALL"] as const);
+  const activeTab = user.role === "HOST" ? tab : "ALL";
+  const filtered = getUserBookings(user).filter((booking) => activeTab === "ALL" || getBookingRole(booking, user) === activeTab);
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
@@ -35,14 +36,15 @@ export default function BookingsPage() {
           </p>
         </div>
 
-        <div className="flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-medium">
-          {(["ALL", "RENTER", "HOST"] as const).map((t) => (
+        {tabs.length > 1 && <div className="flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-medium">
+          {tabs.map((t) => (
             <button
               key={t}
               type="button"
+              aria-pressed={activeTab === t}
               onClick={() => setTab(t)}
               className={`rounded-lg px-3 py-1.5 transition-colors ${
-                tab === t
+                  activeTab === t
                   ? "bg-emerald-600 text-white"
                   : "text-slate-600 hover:text-slate-900"
               }`}
@@ -54,7 +56,7 @@ export default function BookingsPage() {
                 : "Xe của tôi"}
             </button>
           ))}
-        </div>
+        </div>}
       </div>
 
       <div className="mt-6 space-y-4">
@@ -78,11 +80,11 @@ export default function BookingsPage() {
                 className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 transition-shadow hover:shadow-md sm:flex-row sm:items-center"
               >
                 <div className="flex items-center gap-4">
-                  <img
+                  {item.vehicleImage && <img
                     src={item.vehicleImage}
                     alt={item.vehicleTitle}
                     className="h-20 w-28 rounded-xl object-cover"
-                  />
+                  />}
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-xs font-semibold text-slate-500">
