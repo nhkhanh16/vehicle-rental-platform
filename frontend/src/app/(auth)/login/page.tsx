@@ -2,45 +2,61 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useState } from "react";
+import { FormEvent, useCallback, useState } from "react";
 import { LogIn } from "lucide-react";
+import GoogleSignInButton from "@/components/auth/GoogleSignInButton";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useToast } from "@/components/providers/ToastProvider";
 import { DEMO_MODE } from "@/services/demoMode";
 import { DEMO_PASSWORD } from "@/services/demoAccounts";
 import { SEED_USERS } from "@/data/seed";
-import type { UserRole } from "@/types/rental";
+import type { User } from "@/types/rental";
 
-const DEMO_ROLES: Record<UserRole, string> = {
-  RENTER: "Khách thuê", HOST: "Chủ xe", STAFF: "Nhân viên", ADMIN: "Quản trị viên",
+const USER_DEMO_ACCOUNTS = SEED_USERS.filter(
+  (account) => account.role === "RENTER" || account.role === "HOST"
+);
+
+const DEMO_LABELS: Record<string, string> = {
+  RENTER: "Khách thuê",
+  HOST: "Chủ xe",
 };
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { login, loginGoogle } = useAuth();
   const { showToast } = useToast();
-  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  async function signIn(loginEmail: string, loginPassword: string) {
-    if (submitting) return;
-    setError(null);
-    setSubmitting(true);
-    try {
-      const loggedIn = await login(loginEmail, loginPassword);
+  const navigateAfterLogin = useCallback(
+    (loggedIn: User) => {
       showToast(`Chào mừng ${loggedIn.fullName} quay trở lại!`);
       const next = new URLSearchParams(window.location.search).get("next");
-      if (next && /^\/(?:bookings(?:\/\d+|\/checkout)?|profile|notifications|host\/vehicles|admin(?:\/[a-z-]+)?)(?:\?|$)/.test(next)) {
+      if (
+        next &&
+        /^\/(?:bookings(?:\/\d+|\/checkout)?|profile|notifications|host\/vehicles)(?:\?|$)/.test(
+          next
+        )
+      ) {
         router.replace(next);
-      } else if (loggedIn.role === "ADMIN" || loggedIn.role === "STAFF") {
-        router.replace("/admin");
       } else if (loggedIn.role === "HOST") {
         router.replace("/host/vehicles");
       } else {
         router.replace("/");
       }
+    },
+    [router, showToast]
+  );
+
+  async function signIn(loginPhone: string, loginPassword: string) {
+    if (submitting) return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      const loggedIn = await login(loginPhone.trim(), loginPassword);
+      navigateAfterLogin(loggedIn);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Đăng nhập thất bại");
     } finally {
@@ -48,39 +64,76 @@ export default function LoginPage() {
     }
   }
 
+  const handleGoogleCredential = useCallback(
+    async (idToken: string) => {
+      if (submitting) return;
+      setError(null);
+      setSubmitting(true);
+      try {
+        const loggedIn = await loginGoogle(idToken);
+        navigateAfterLogin(loggedIn);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Đăng nhập Google thất bại"
+        );
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [loginGoogle, navigateAfterLogin, submitting]
+  );
+
   return (
     <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
       <div className="text-center">
         <h1 className="text-2xl font-bold text-slate-900">Đăng nhập</h1>
         <p className="mt-1 text-sm text-slate-500">
-          Nhập thông tin tài khoản GoRide của bạn
+          Đăng nhập bằng số điện thoại hoặc tài khoản Google của bạn
         </p>
       </div>
 
       {error && (
-        <div role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+        <div
+          role="alert"
+          className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"
+        >
           {error}
         </div>
       )}
 
-      <form onSubmit={(event: FormEvent) => { event.preventDefault(); void signIn(email, password); }} className="mt-6 space-y-4">
+      <form
+        onSubmit={(event: FormEvent) => {
+          event.preventDefault();
+          void signIn(phone, password);
+        }}
+        className="mt-6 space-y-4"
+      >
         <div>
-          <label htmlFor="login-email" className="mb-1.5 block text-sm font-medium text-slate-700">
-            Email
+          <label
+            htmlFor="login-phone"
+            className="mb-1.5 block text-sm font-medium text-slate-700"
+          >
+            Số điện thoại
           </label>
           <input
-            id="login-email"
-            type="email"
+            id="login-phone"
+            type="tel"
+            inputMode="numeric"
             autoComplete="username"
             required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            maxLength={10}
+            placeholder="0901234567"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
             className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-emerald-600 focus:outline-none"
           />
         </div>
 
         <div>
-          <label htmlFor="login-password" className="mb-1.5 block text-sm font-medium text-slate-700">
+          <label
+            htmlFor="login-password"
+            className="mb-1.5 block text-sm font-medium text-slate-700"
+          >
             Mật khẩu
           </label>
           <input
@@ -104,15 +157,40 @@ export default function LoginPage() {
         </button>
       </form>
 
+      {!DEMO_MODE && (
+        <div className="mt-5">
+          <div className="relative my-4 flex items-center">
+            <div className="flex-grow border-t border-slate-200" />
+            <span className="mx-3 shrink-0 text-xs uppercase text-slate-400">
+              Hoặc
+            </span>
+            <div className="flex-grow border-t border-slate-200" />
+          </div>
+          <GoogleSignInButton
+            disabled={submitting}
+            onCredential={handleGoogleCredential}
+            onError={(message) => setError(message)}
+          />
+        </div>
+      )}
+
       {DEMO_MODE && (
         <div className="mt-5 border-t border-slate-200 pt-4">
-          <p className="mb-2 text-sm font-medium text-slate-700">Đăng nhập bằng tài khoản mẫu</p>
+          <p className="mb-2 text-sm font-medium text-slate-700">
+            Đăng nhập bằng tài khoản mẫu
+          </p>
           <div className="grid grid-cols-2 gap-2">
-            {SEED_USERS.map((account) => (
-              <button key={account.id} type="button" disabled={submitting}
-                onClick={() => signIn(account.email, DEMO_PASSWORD)}
-                className="rounded-lg border border-slate-300 px-2 py-2 text-sm hover:bg-slate-50 disabled:opacity-50">
-                {DEMO_ROLES[account.role]}
+            {USER_DEMO_ACCOUNTS.map((account) => (
+              <button
+                key={account.id}
+                type="button"
+                disabled={submitting || !account.phone}
+                onClick={() =>
+                  account.phone && signIn(account.phone, DEMO_PASSWORD)
+                }
+                className="rounded-lg border border-slate-300 px-2 py-2 text-sm hover:bg-slate-50 disabled:opacity-50"
+              >
+                {DEMO_LABELS[account.role]}
               </button>
             ))}
           </div>
