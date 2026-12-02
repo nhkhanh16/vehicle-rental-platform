@@ -33,40 +33,53 @@ export function currentDemoUser(): User | null {
   return listDemoUsers().find((user) => user.id === id && user.status === "ACTIVE") ?? null;
 }
 
-async function hashDemoPassword(email: string, password: string) {
-  const bytes = new TextEncoder().encode(`${email}:${password}`);
+async function hashDemoPassword(phone: string, password: string) {
+  const bytes = new TextEncoder().encode(`${phone}:${password}`);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export async function loginDemoUser(email: string, password: string) {
-  const account = accounts().find(({ user }) => user.email === email.trim().toLowerCase());
+export async function loginDemoUser(phone: string, password: string, portal: "USER" | "ADMIN" = "USER") {
+  const normalizedPhone = phone.trim();
+  const account = accounts().find(({ user }) => user.phone === normalizedPhone);
   if (!account || (account.passwordDigest
-    ? account.passwordDigest !== await hashDemoPassword(account.user.email, password)
+    ? account.passwordDigest !== await hashDemoPassword(normalizedPhone, password)
     : password !== DEMO_PASSWORD)) {
-    throw new Error("Email hoặc mật khẩu không chính xác.");
+    throw new Error("Số điện thoại hoặc mật khẩu không chính xác.");
   }
   if (account.user.status !== "ACTIVE") throw new Error("Tài khoản demo đang bị khóa.");
+
+  const isInternal = account.user.role === "ADMIN" || account.user.role === "STAFF";
+  if (portal === "ADMIN" && !isInternal) {
+    throw new Error("Tài khoản không có quyền truy cập trang quản lý.");
+  }
+  if (portal === "USER" && isInternal) {
+    throw new Error("Tài khoản nội bộ vui lòng đăng nhập tại trang quản lý.");
+  }
+
   window.sessionStorage.setItem(SESSION, String(account.user.id));
   return account.user;
 }
 
 export async function registerDemoUser(input: RegisterInput) {
-  const email = input.email.trim().toLowerCase();
+  const phone = input.phone.trim();
   const fullName = input.fullName.trim();
-  if (!fullName || !email || input.password.length < 8 || !["RENTER", "HOST"].includes(input.role)) {
+  const role = input.role ?? "RENTER";
+  if (!fullName || !/^0\d{9}$/.test(phone) || input.password.length < 8 ||
+    input.password !== input.confirmPassword || !["RENTER", "HOST"].includes(role)) {
     throw new Error("Vui lòng kiểm tra thông tin đăng ký.");
   }
-  const passwordDigest = await hashDemoPassword(email, input.password);
+  const passwordDigest = await hashDemoPassword(phone, input.password);
   const all = accounts();
-  if (all.some(({ user }) => user.email === email)) throw new Error("Email này đã được đăng ký.");
+  if (all.some(({ user }) => user.phone === phone)) throw new Error("Số điện thoại này đã được đăng ký.");
   const user: User = {
     id: Math.max(0, ...all.map((account) => account.user.id)) + 1,
-    email,
+    email: null,
     fullName,
-    phone: input.phone.trim() || null,
+    phone,
     authProvider: "LOCAL",
-    role: input.role,
+    role,
+    roles: [role],
     status: "ACTIVE",
     reputationScore: 100,
     createdAt: new Date().toISOString(),

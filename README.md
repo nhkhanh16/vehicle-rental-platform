@@ -10,6 +10,10 @@ Cài Node.js 20.9 trở lên và chạy lệnh sau từ thư mục gốc. Script
 node scripts/setup-env.mjs
 ```
 
+### Thêm cấu hình API GOOGLE
+
+Khi chạy node scripts/setup-env.mjs hãy kiểm tra các thông tin về: GOOGLE_CLIENT_ID trong backend/.env (mẫu ở backend/.env.example) và NEXT_PUBLIC_GOOGLE_CLIENT_ID trong frontend/.env.local (mẫu ở frontend/.env.example), nếu không nó đã có sẳn thì chạy chương trình nếu nó không có cần đăng kí Google OAuth và điền Client ID vào
+
 ### Cách 1. Dùng Docker
 
 Khởi động Docker Desktop hoặc Docker Engine có Compose, rồi chạy từ thư mục gốc.

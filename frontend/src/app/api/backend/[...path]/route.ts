@@ -15,7 +15,15 @@ function isAllowed(path: string, method: string) {
     case "GET":
       return ["auth/me", "health", "car-models", "features"].includes(path);
     case "POST":
-      return ["auth/login", "auth/register", "auth/logout", "car-models", "features"].includes(path);
+      return [
+        "auth/login",
+        "auth/admin/login",
+        "auth/google",
+        "auth/register",
+        "auth/logout",
+        "car-models",
+        "features",
+      ].includes(path);
     case "PUT":
     case "DELETE":
       return /^(?:car-models|features)\/[1-9]\d*$/.test(path);
@@ -78,7 +86,8 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
       signal: AbortSignal.timeout(10000),
     });
 
-    if (path === "auth/login" && upstream.ok) {
+    const isSessionLogin = path === "auth/login" || path === "auth/admin/login" || path === "auth/google";
+    if (isSessionLogin && upstream.ok) {
       const { accessToken, user }: { accessToken: string; user: User } = await upstream.json();
       if (!accessToken || !user) return errorResponse("Phản hồi đăng nhập không hợp lệ.", 502);
 
