@@ -48,7 +48,7 @@ export const SEED_USERS: User[] = [
   {
     id: 4,
     email: "staff@demo.goride.test",
-    phone: null,
+    phone: "0977777777",
     fullName: "Nhân viên GoRide",
     authProvider: "LOCAL",
     role: "STAFF",

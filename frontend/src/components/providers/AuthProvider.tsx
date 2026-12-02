@@ -10,7 +10,9 @@ import {
 } from "react";
 import {
   getCurrentUser,
+  loginAdmin,
   loginUser,
+  loginWithGoogle,
   logoutUser,
   registerUser,
   type RegisterInput,
@@ -22,7 +24,9 @@ import { currentDemoUser } from "@/services/demoAccounts";
 interface AuthContextValue {
   user: User | null;
   ready: boolean;
-  login: (email: string, password: string) => Promise<User>;
+  login: (phone: string, password: string) => Promise<User>;
+  adminLogin: (phone: string, password: string) => Promise<User>;
+  loginGoogle: (idToken: string) => Promise<User>;
   register: (payload: RegisterInput) => Promise<User>;
   logout: () => Promise<void>;
 }
@@ -60,30 +64,56 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const loggedIn = await loginUser(email, password);
-    pendingRestore.current?.abort();
-    setUser(loggedIn);
-    setReady(true);
-    return loggedIn;
-  }, []);
+    const login = useCallback(async (phone: string, password: string) => {
+      const loggedIn = await loginUser(phone, password);
+      pendingRestore.current?.abort();
+      setUser(loggedIn);
+      setReady(true);
+      return loggedIn;
+    }, []);
 
-  const logout = useCallback(async () => {
-    await logoutUser();
-    pendingRestore.current?.abort();
-    setUser(null);
-    setReady(true);
-  }, []);
+    const adminLoginHandler = useCallback(async (phone: string, password: string) => {
+      const loggedIn = await loginAdmin(phone, password);
+      pendingRestore.current?.abort();
+      setUser(loggedIn);
+      setReady(true);
+      return loggedIn;
+    }, []);
 
-  return (
-    <AuthContext.Provider value={{ user, ready, login, register: registerUser, logout }}>
-      {children}
-    </AuthContext.Provider>
-  );
+    const loginGoogleHandler = useCallback(async (idToken: string) => {
+      const loggedIn = await loginWithGoogle(idToken);
+      pendingRestore.current?.abort();
+      setUser(loggedIn);
+      setReady(true);
+      return loggedIn;
+    }, []);
+
+    const logout = useCallback(async () => {
+      await logoutUser();
+      pendingRestore.current?.abort();
+      setUser(null);
+      setReady(true);
+    }, []);
+
+    return (
+        <AuthContext.Provider
+          value={{
+            user,
+            ready,
+            login,
+            adminLogin: adminLoginHandler,
+            loginGoogle: loginGoogleHandler,
+            register: registerUser,
+            logout,
+          }}
+        >
+          {children}
+        </AuthContext.Provider>
+        );
 }
 
-export function useAuth() {
+        export function useAuth() {
   const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error("useAuth must be used inside AuthProvider");
-  return ctx;
+        if (!ctx) throw new Error("useAuth must be used inside AuthProvider");
+        return ctx;
 }

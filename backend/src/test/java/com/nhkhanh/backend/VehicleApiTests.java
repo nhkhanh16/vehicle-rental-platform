@@ -1,14 +1,18 @@
 package com.nhkhanh.backend;
 
+import com.nhkhanh.backend.entity.Account;
 import com.nhkhanh.backend.entity.BodyType;
 import com.nhkhanh.backend.entity.CarModel;
 import com.nhkhanh.backend.entity.Feature;
 import com.nhkhanh.backend.entity.FuelType;
+import com.nhkhanh.backend.entity.Role;
 import com.nhkhanh.backend.entity.TransmissionType;
 import com.nhkhanh.backend.entity.User;
 import com.nhkhanh.backend.entity.UserRole;
+import com.nhkhanh.backend.repository.AccountRepository;
 import com.nhkhanh.backend.repository.CarModelRepository;
 import com.nhkhanh.backend.repository.FeatureRepository;
+import com.nhkhanh.backend.repository.RoleRepository;
 import com.nhkhanh.backend.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,6 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -41,7 +46,11 @@ class VehicleApiTests {
     private static final String HOST_VEHICLES = "/api/v1/host/vehicles";
     private static final String ADMIN_VEHICLES = "/api/v1/admin/vehicles";
 
+    private static final AtomicInteger PHONE_SEQ = new AtomicInteger(20000000);
+
     @Autowired private MockMvc mvc;
+    @Autowired private AccountRepository accounts;
+    @Autowired private RoleRepository roles;
     @Autowired private UserRepository users;
     @Autowired private CarModelRepository carModels;
     @Autowired private FeatureRepository features;
@@ -50,10 +59,10 @@ class VehicleApiTests {
 
     @Test
     void fullHostCreateEditAdminApproveAndGuestSearchFlow() throws Exception {
-        String hostToken = login(createUser(UserRole.HOST).getEmail());
-        String otherHostToken = login(createUser(UserRole.HOST).getEmail());
-        String renterToken = login(createUser(UserRole.RENTER).getEmail());
-        String adminToken = login(createUser(UserRole.ADMIN).getEmail());
+        String hostToken = login(createUser(UserRole.HOST).getPhone(), "/api/v1/auth/login");
+        String otherHostToken = login(createUser(UserRole.HOST).getPhone(), "/api/v1/auth/login");
+        String renterToken = login(createUser(UserRole.RENTER).getPhone(), "/api/v1/auth/login");
+        String adminToken = login(createUser(UserRole.ADMIN).getPhone(), "/api/v1/auth/admin/login");
 
         CarModel model = carModels.saveAndFlush(CarModel.builder()
                 .brandName("TestBrand-" + UUID.randomUUID().toString().substring(0, 6))
@@ -171,8 +180,8 @@ class VehicleApiTests {
 
     @Test
     void adminRejectRequiresReasonAndHostEditResetsToPending() throws Exception {
-        String hostToken = login(createUser(UserRole.HOST).getEmail());
-        String staffToken = login(createUser(UserRole.STAFF).getEmail());
+        String hostToken = login(createUser(UserRole.HOST).getPhone(), "/api/v1/auth/login");
+        String staffToken = login(createUser(UserRole.STAFF).getPhone(), "/api/v1/auth/admin/login");
 
         CarModel model = carModels.saveAndFlush(CarModel.builder()
                 .brandName("RejectBrand-" + UUID.randomUUID().toString().substring(0, 6))
@@ -260,14 +269,18 @@ class VehicleApiTests {
     }
 
     private User createUser(UserRole role) {
-        String email = "veh-test-" + UUID.randomUUID() + "@example.com";
-        return users.saveAndFlush(new User(email, passwordEncoder.encode(PASSWORD), null, "Vehicle Tester", role));
+        String phone = "09" + String.format("%08d", PHONE_SEQ.incrementAndGet());
+        Account account = accounts.save(new Account(phone, passwordEncoder.encode(PASSWORD)));
+        User user = new User(account, "Vehicle Tester", null, null);
+        Role dbRole = roles.findByName(role.name()).orElseThrow();
+        user.addRole(dbRole);
+        return users.saveAndFlush(user);
     }
 
-    private String login(String email) throws Exception {
-        var response = mvc.perform(post("/api/v1/auth/login")
+    private String login(String phone, String endpoint) throws Exception {
+        var response = mvc.perform(post(endpoint)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(jsonMapper.writeValueAsBytes(Map.of("email", email, "password", PASSWORD))))
+                        .content(jsonMapper.writeValueAsBytes(Map.of("phone", phone, "password", PASSWORD))))
                 .andExpect(status().isOk())
                 .andReturn().getResponse();
         return jsonMapper.readTree(response.getContentAsByteArray()).get("accessToken").asString();
