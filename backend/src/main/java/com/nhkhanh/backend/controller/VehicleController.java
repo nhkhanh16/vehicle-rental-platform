@@ -1,0 +1,54 @@
+package com.nhkhanh.backend.controller;
+
+import com.nhkhanh.backend.dto.VehicleResponse;
+import com.nhkhanh.backend.entity.BodyType;
+import com.nhkhanh.backend.entity.FuelType;
+import com.nhkhanh.backend.entity.TransmissionType;
+import com.nhkhanh.backend.entity.User;
+import com.nhkhanh.backend.security.UserPrincipal;
+import com.nhkhanh.backend.service.VehicleService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/v1/vehicles")
+@RequiredArgsConstructor
+@Tag(name = "Vehicles (Public)", description = "Tìm kiếm và xem chi tiết xe đã được duyệt")
+public class VehicleController {
+
+    private final VehicleService vehicleService;
+
+    @GetMapping
+    @Operation(summary = "Tìm kiếm danh sách xe đang hoạt động (ACTIVE)")
+    public ResponseEntity<List<VehicleResponse>> searchVehicles(
+            @RequestParam(required = false) String city,
+            @RequestParam(required = false) String district,
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) BodyType bodyType,
+            @RequestParam(required = false) TransmissionType transmission,
+            @RequestParam(required = false) FuelType fuelType,
+            @RequestParam(required = false) Integer minSeats,
+            @RequestParam(required = false) BigDecimal maxPrice
+    ) {
+        return ResponseEntity.ok(vehicleService.searchActiveVehicles(
+                city, district, query, bodyType, transmission, fuelType, minSeats, maxPrice
+        ));
+    }
+
+    @GetMapping("/{id}")
+    @Operation(summary = "Xem chi tiết xe theo ID")
+    public ResponseEntity<VehicleResponse> getVehicleById(
+            @PathVariable Long id,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        User currentUser = principal != null ? principal.user() : null;
+        return ResponseEntity.ok(vehicleService.getVehicleDetail(id, currentUser));
+    }
+}
