@@ -6,16 +6,20 @@ import com.nhkhanh.backend.entity.FuelType;
 import com.nhkhanh.backend.entity.TransmissionType;
 import com.nhkhanh.backend.entity.User;
 import com.nhkhanh.backend.security.UserPrincipal;
+import com.nhkhanh.backend.service.BookingService;
 import com.nhkhanh.backend.service.VehicleService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/vehicles")
@@ -24,6 +28,7 @@ import java.util.List;
 public class VehicleController {
 
     private final VehicleService vehicleService;
+    private final BookingService bookingService;
 
     @GetMapping
     @Operation(summary = "Tìm kiếm danh sách xe đang hoạt động (ACTIVE)")
@@ -50,5 +55,15 @@ public class VehicleController {
     ) {
         User currentUser = principal != null ? principal.user() : null;
         return ResponseEntity.ok(vehicleService.getVehicleDetail(id, currentUser));
+    }
+
+    @GetMapping("/{id}/availability")
+    @Operation(summary = "Kiểm tra xe còn trống trong khoảng giờ thuê theo giờ Việt Nam")
+    public Map<String, Boolean> getAvailability(
+            @PathVariable Long id,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime pickupTime,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime returnTime
+    ) {
+        return Map.of("available", bookingService.isAvailable(id, pickupTime, returnTime));
     }
 }

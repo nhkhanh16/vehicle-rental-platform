@@ -64,6 +64,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.HEAD, CATALOG_PATHS).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/vehicles", "/api/v1/vehicles/**").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/v1/vehicles", "/api/v1/vehicles/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/bookings/quote").permitAll()
+                        .requestMatchers("/api/v1/bookings", "/api/v1/bookings/**").hasRole("RENTER")
                         .requestMatchers("/api/v1/host/vehicles", "/api/v1/host/vehicles/**").hasRole("HOST")
                         .requestMatchers("/api/v1/admin/vehicles", "/api/v1/admin/vehicles/**").hasAnyRole("ADMIN", "STAFF")
                         .requestMatchers(HttpMethod.POST, CATALOG_PATHS).hasRole("ADMIN")
