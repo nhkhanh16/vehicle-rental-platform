@@ -1,9 +1,11 @@
 import { BodyType, FuelType, TransmissionType } from "@/types/catalog";
+import { rentalTime } from "./rentalTime";
 import {
   BookingStatus,
   ContractStatus,
   DocType,
   IncidentType,
+  ResolutionMethod,
   VehicleStatus,
   VerificationStatus,
 } from "@/types/rental";
@@ -17,9 +19,10 @@ export function formatVND(amount: number): string {
 
 export function formatDateTime(value: string): string {
   if (!value) return "";
-  const date = new Date(value);
+  const date = new Date(rentalTime(value));
   if (Number.isNaN(date.getTime())) return value;
   return new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -138,4 +141,10 @@ export const INCIDENT_TYPE_LABELS: Record<IncidentType, string> = {
   DAMAGE: "Hư hỏng / Va quẹt",
   TRAFFIC_FINE: "Phạt nguội",
   LATE_RETURN: "Trả xe trễ",
+};
+
+export const RESOLUTION_LABELS: Record<ResolutionMethod, string> = {
+  SELF_SETTLED: "Hai bên tự thỏa thuận",
+  INSURANCE: "Chuyển bảo hiểm",
+  UNRESOLVED_REPORT: "Lập biên bản chưa thống nhất",
 };

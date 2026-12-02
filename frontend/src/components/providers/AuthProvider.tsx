@@ -16,6 +16,8 @@ import {
   type RegisterInput,
 } from "@/services/authService";
 import type { User } from "@/types/rental";
+import { DEMO_MODE } from "@/services/demoMode";
+import { currentDemoUser } from "@/services/demoAccounts";
 
 interface AuthContextValue {
   user: User | null;
@@ -46,6 +48,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!controller.signal.aborted) setReady(true);
       });
     return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!DEMO_MODE) return;
+    function onStorage() {
+      const account = currentDemoUser();
+      setUser((previous) => previous?.id === account?.id ? previous : account);
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {

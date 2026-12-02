@@ -1,385 +1,433 @@
 import {
-  SEED_BOOKINGS,
-  SEED_CONTRACTS,
-  SEED_DISPUTES,
-  SEED_HANDOVERS,
-  SEED_NOTIFICATIONS,
-  SEED_PROMOTIONS,
-  SEED_REVIEWS,
+  SEED_BOOKINGS, SEED_CONTRACTS, SEED_DISPUTES, SEED_HANDOVERS,
+  SEED_NOTIFICATIONS, SEED_PROMOTIONS, SEED_REVIEWS,
 } from "@/data/seed";
-import {
-  Booking,
-  BookingStatus,
-  DeliveryType,
-  HandoverRecord,
-  HandoverType,
-  IncidentDispute,
-  IncidentType,
-  NotificationItem,
-  Promotion,
-  RentalContract,
-  ResolutionMethod,
-  Review,
-  Vehicle,
+import type {
+  Booking, BookingStatus, DeliveryType, HandoverRecord, HandoverType,
+  IncidentDispute, IncidentType, NotificationItem, Promotion,
+  RentalContract, ResolutionMethod, Review, User, Vehicle,
 } from "@/types/rental";
-import { loadFromStorage, saveToStorage } from "./storage";
+import { DAY_MS, rentalPeriodError, rentalTime, vietnamInputTime } from "@/utils/rentalTime";
+import { DEMO_MODE } from "./demoMode";
+import { loadFromStorage, saveToStorage, withMockStorageLock } from "./storage";
+import { getVehicleById } from "./vehicleService";
 
-const BOOKINGS_KEY = "goride_bookings";
-const PROMOS_KEY = "goride_promotions";
-const CONTRACTS_KEY = "goride_contracts";
-const HANDOVERS_KEY = "goride_handovers";
-const DISPUTES_KEY = "goride_disputes";
-const REVIEWS_KEY = "goride_reviews";
-const NOTIFS_KEY = "goride_notifications";
+const RENTAL = "rental";
+const HELD_STATUSES: BookingStatus[] = ["PENDING_PAYMENT", "CONFIRMED", "IN_PROGRESS", "DISPUTED"];
+
+interface RentalState {
+  bookings: Booking[];
+  contracts: RentalContract[];
+  handovers: HandoverRecord[];
+  disputes: IncidentDispute[];
+  reviews: Review[];
+  notifications: NotificationItem[];
+  promotions: Promotion[];
+}
+
+function rentalState(): RentalState {
+  return loadFromStorage(RENTAL, {
+    bookings: DEMO_MODE ? SEED_BOOKINGS : [],
+    contracts: DEMO_MODE ? SEED_CONTRACTS : [],
+    handovers: DEMO_MODE ? SEED_HANDOVERS : [],
+    disputes: DEMO_MODE ? SEED_DISPUTES : [],
+    reviews: SEED_REVIEWS,
+    notifications: DEMO_MODE ? SEED_NOTIFICATIONS : [],
+    promotions: SEED_PROMOTIONS,
+  });
+}
+
+async function transact<T>(change: (state: RentalState) => T): Promise<T> {
+  function commit() {
+    const existing = rentalState();
+    const state = {
+      bookings: [...existing.bookings],
+      contracts: [...existing.contracts],
+      handovers: [...existing.handovers],
+      disputes: [...existing.disputes],
+      reviews: [...existing.reviews],
+      notifications: [...existing.notifications],
+      promotions: [...existing.promotions],
+    };
+    const result = change(state);
+    saveToStorage(RENTAL, state);
+    return result;
+  }
+
+  return withMockStorageLock(commit);
+}
+
+function nextId(items: { id: number }[]) {
+  return items.reduce((next, item) => Math.max(next, item.id + 1), Date.now());
+}
+
+function notify(state: RentalState, userId: number, booking: Booking, type: string, title: string) {
+  if (userId < 1) return;
+  state.notifications.unshift({
+    id: nextId(state.notifications), userId, type, title, bookingId: booking.id,
+    content: booking.bookingCode + " · " + booking.vehicleTitle,
+    isRead: false, createdAt: new Date().toISOString(),
+  });
+}
+
+function assertStaff(user: User) {
+  if ((user.role !== "ADMIN" && user.role !== "STAFF") || user.status !== "ACTIVE") {
+    throw new Error("Bạn không có quyền thực hiện thao tác này.");
+  }
+}
+
+function assertAdmin(user: User) {
+  if (user.role !== "ADMIN" || user.status !== "ACTIVE") {
+    throw new Error("Chỉ quản trị viên được quản lý khuyến mãi.");
+  }
+}
 
 export function getPromotions(): Promotion[] {
-  return loadFromStorage<Promotion[]>(PROMOS_KEY, SEED_PROMOTIONS);
+  return rentalState().promotions;
 }
 
-export function createPromotion(
-  payload: Omit<Promotion, "id" | "usedCount">
-): Promotion {
-  const promos = getPromotions();
-  if (promos.some((p) => p.code.toUpperCase() === payload.code.toUpperCase())) {
-    throw new Error(`Mã khuyến mãi "${payload.code}" đã tồn tại.`);
+export async function createPromotion(user: User, payload: Omit<Promotion, "id" | "usedCount">): Promise<Promotion> {
+  assertAdmin(user);
+  const code = payload.code.trim().toUpperCase();
+  const start = rentalTime(payload.validFrom);
+  const end = rentalTime(payload.validTo);
+  if (!/^[A-Z0-9_-]{2,30}$/.test(code) || !Number.isInteger(payload.discountValue) ||
+    payload.discountValue < 1 || (payload.discountType === "PERCENT" && payload.discountValue > 100) ||
+    !Number.isInteger(payload.minOrderValue) || payload.minOrderValue < 0 ||
+    !Number.isInteger(payload.usageLimit) || payload.usageLimit < 1 ||
+    !(end > start) || end <= Date.now() ||
+    (payload.maxDiscountAmount !== undefined && (!Number.isInteger(payload.maxDiscountAmount) || payload.maxDiscountAmount < 1))) {
+    throw new Error("Mã, mức giảm, thời hạn hoặc lượt sử dụng chưa hợp lệ.");
   }
-  const newPromo: Promotion = {
-    ...payload,
-    id: Date.now(),
-    code: payload.code.trim().toUpperCase(),
-    usedCount: 0,
-  };
-  saveToStorage(PROMOS_KEY, [newPromo, ...promos]);
-  return newPromo;
+
+  return transact((state) => {
+    if (state.promotions.some((promo) => promo.code === code)) throw new Error("Mã khuyến mãi đã tồn tại.");
+    const promo = { ...payload, code, id: nextId(state.promotions), usedCount: 0 };
+    state.promotions.unshift(promo);
+    return promo;
+  });
 }
 
-export function togglePromotionStatus(id: number): Promotion[] {
-  const updated = getPromotions().map((p) =>
-    p.id === id ? { ...p, isActive: !p.isActive } : p
-  );
-  saveToStorage(PROMOS_KEY, updated);
-  return updated;
+export async function togglePromotionStatus(user: User, id: number): Promise<Promotion[]> {
+  assertAdmin(user);
+  return transact((state) => {
+    state.promotions = state.promotions.map((promo) => promo.id === id ? { ...promo, isActive: !promo.isActive } : promo);
+    return state.promotions;
+  });
 }
 
-export interface PriceCalculation {
-  days: number;
-  rentalSubtotal: number;
-  weekendSurcharge: number;
-  deliveryFee: number;
-  discountAmount: number;
-  platformFee: number;
-  totalAmount: number;
-  onlineHoldAmount: number;
-  directPayAmount: number;
-  promoError?: string;
+export const DEMO_DELIVERY_KM = 5;
+
+export function canDeliver(vehicle: Vehicle) {
+  return vehicle.pricing.maxDeliveryKm >= DEMO_DELIVERY_KM;
 }
 
-export function calculateBookingPrice(params: {
+interface PricingInput {
   vehicle: Vehicle;
   pickupTime: string;
   returnTime: string;
   deliveryType: DeliveryType;
   promoCode?: string;
-}): PriceCalculation {
-  const start = new Date(params.pickupTime).getTime();
-  const end = new Date(params.returnTime).getTime();
-  const diffHours = Math.max(24, (end - start) / (1000 * 60 * 60));
-  const days = Math.max(1, Math.ceil(diffHours / 24));
+}
 
-  const rentalSubtotal = days * params.vehicle.pricing.baseDailyPrice;
-  const weekendSurcharge = 0;
-  const deliveryFee =
-    params.deliveryType === "DELIVERY"
-      ? 5 * params.vehicle.pricing.deliveryFeePerKm
-      : 0;
+export function calculateBookingPrice(params: PricingInput, promotions = getPromotions()) {
+  const start = rentalTime(params.pickupTime);
+  const end = rentalTime(params.returnTime);
+  const days = end > start ? Math.ceil((end - start) / DAY_MS) : 0;
+  const price = params.vehicle.pricing;
+  const rentalSubtotal = days * price.baseDailyPrice;
+  let weekendDays = Math.floor(days / 7) * 2;
+  for (let day = 0; day < days % 7; day++) {
+    const date = new Date(vietnamInputTime(start + day * DAY_MS).slice(0, 10) + "T00:00:00Z");
+    if (date.getUTCDay() === 0 || date.getUTCDay() === 6) weekendDays++;
+  }
+  const weekendSurcharge = Math.round(weekendDays * price.baseDailyPrice * price.weekendSurchargePct / 100);
+  const deliveryFee = days && params.deliveryType === "DELIVERY" && canDeliver(params.vehicle)
+    ? DEMO_DELIVERY_KM * price.deliveryFeePerKm : 0;
 
   let discountAmount = 0;
   let promoError: string | undefined;
+  const code = params.promoCode?.trim().toUpperCase();
 
-  if (params.promoCode && params.promoCode.trim()) {
-    const code = params.promoCode.trim().toUpperCase();
-    const promo = getPromotions().find((p) => p.code === code && p.isActive);
-    if (!promo) {
-      promoError = "Mã khuyến mãi không hợp lệ hoặc đã hết hạn.";
+  if (code && days) {
+    const now = Date.now();
+    const promo = promotions.find((item) => item.code === code && item.isActive);
+    if (!promo || !(rentalTime(promo.validFrom) <= now && now <= rentalTime(promo.validTo))) {
+      promoError = "Mã khuyến mãi không hợp lệ hoặc ngoài thời gian áp dụng.";
+    } else if (promo.usedCount >= promo.usageLimit) {
+      promoError = "Mã khuyến mãi đã hết lượt sử dụng.";
     } else if (rentalSubtotal < promo.minOrderValue) {
-      promoError = `Đơn tối thiểu ${promo.minOrderValue.toLocaleString("vi-VN")}đ để áp dụng.`;
-    } else if (promo.discountType === "PERCENT") {
-      const raw = (rentalSubtotal * promo.discountValue) / 100;
-      discountAmount = promo.maxDiscountAmount
-        ? Math.min(raw, promo.maxDiscountAmount)
-        : raw;
+      promoError = "Đơn chưa đạt giá trị tối thiểu của mã khuyến mãi.";
     } else {
-      discountAmount = promo.discountValue;
+      const discount = promo.discountType === "PERCENT"
+        ? Math.round(rentalSubtotal * promo.discountValue / 100) : promo.discountValue;
+      discountAmount = Math.min(discount, promo.maxDiscountAmount ?? Infinity, rentalSubtotal);
     }
   }
 
   const platformFee = Math.round(rentalSubtotal * 0.05);
-  const totalAmount = Math.max(
-    0,
-    rentalSubtotal +
-      weekendSurcharge +
-      deliveryFee +
-      platformFee -
-      discountAmount
-  );
-  const onlineHoldAmount = Math.round(
-    (totalAmount * params.vehicle.pricing.reservationDepositPct) / 100
-  );
-  const directPayAmount = totalAmount - onlineHoldAmount;
-
-  return {
-    days,
-    rentalSubtotal,
-    weekendSurcharge,
-    deliveryFee,
-    discountAmount,
-    platformFee,
-    totalAmount,
-    onlineHoldAmount,
-    directPayAmount,
-    promoError,
-  };
+  const totalAmount = rentalSubtotal + weekendSurcharge + deliveryFee + platformFee - discountAmount;
+  const onlineHoldAmount = Math.round(totalAmount * price.reservationDepositPct / 100);
+  return { days, rentalSubtotal, weekendSurcharge, deliveryFee, discountAmount, platformFee,
+    totalAmount, onlineHoldAmount, directPayAmount: totalAmount - onlineHoldAmount, promoError };
 }
 
-export function getBookings(): Booking[] {
-  return loadFromStorage<Booking[]>(BOOKINGS_KEY, SEED_BOOKINGS);
+export function getBookingRole(booking: Booking, user: User | null): "HOST" | "RENTER" | null {
+  if (!user || user.status !== "ACTIVE") return null;
+  if (user.id === booking.renterId && (user.role === "RENTER" || user.role === "HOST")) return "RENTER";
+  if (user.id === booking.hostId && user.role === "HOST") return "HOST";
+  return null;
 }
 
-export function getBookingById(id: number): Booking | undefined {
-  return getBookings().find((b) => b.id === id);
+export function getUserBookings(user: User): Booking[] {
+  return rentalState().bookings.filter((booking) => getBookingRole(booking, user));
 }
 
-export function createBooking(payload: {
-  renterId: number;
-  renterName: string;
-  vehicle: Vehicle;
-  pickupTime: string;
-  returnTime: string;
-  deliveryType: DeliveryType;
+function bookingError(vehicle: Vehicle, pickup: string, dropoff: string, bookings: Booking[]) {
+  if (vehicle.status !== "ACTIVE") return "Xe hiện không mở lịch cho thuê.";
+  if (vehicle.hostId < 1) return "Xe mẫu chỉ nhận đặt trong chế độ demo.";
+  const error = rentalPeriodError(pickup, dropoff);
+  if (error) return error;
+  const start = rentalTime(pickup);
+  const end = rentalTime(dropoff);
+  if (bookings.some((booking) => booking.vehicleId === vehicle.id && HELD_STATUSES.includes(booking.status) &&
+    rentalTime(booking.pickupTime) < end && start < rentalTime(booking.returnTime)) ||
+    vehicle.availabilityBlocks?.some((block) => rentalTime(block.start) < end && start < rentalTime(block.end))) {
+    return "Xe đã có đơn trong khoảng thời gian này. Hãy chọn khung giờ khác.";
+  }
+  return null;
+}
+
+export function getBookingError(vehicle: Vehicle, pickup: string, dropoff: string) {
+  return bookingError(vehicle, pickup, dropoff, rentalState().bookings);
+}
+
+export function isVehicleReserved(id: number) {
+  return rentalState().bookings.some((booking) =>
+    booking.vehicleId === id && (booking.status === "IN_PROGRESS" ||
+      (HELD_STATUSES.includes(booking.status) && rentalTime(booking.returnTime) > Date.now())));
+}
+
+interface CreateBookingInput extends Omit<PricingInput, "vehicle"> {
+  vehicleId: number;
   deliveryAddress?: string;
-  promoCode?: string;
-}): Booking {
-  const calc = calculateBookingPrice({
-    vehicle: payload.vehicle,
-    pickupTime: payload.pickupTime,
-    returnTime: payload.returnTime,
-    deliveryType: payload.deliveryType,
-    promoCode: payload.promoCode,
+}
+
+export async function createBooking(user: User, payload: CreateBookingInput): Promise<Booking> {
+  return transact((state) => {
+      const vehicle = getVehicleById(payload.vehicleId);
+      if (!vehicle) throw new Error("Không tìm thấy xe.");
+      if (user.status !== "ACTIVE" || (user.role !== "RENTER" && user.role !== "HOST") || vehicle.hostId === user.id) {
+        throw new Error("Tài khoản này không thể đặt xe này.");
+      }
+      const error = bookingError(vehicle, payload.pickupTime, payload.returnTime, state.bookings);
+      if (error) throw new Error(error);
+      const address = payload.deliveryAddress?.trim();
+      if (payload.deliveryType === "DELIVERY" && (!canDeliver(vehicle) || !address)) {
+        throw new Error("Hãy chọn hình thức giao xe phù hợp và nhập địa chỉ nhận xe.");
+      }
+      const price = calculateBookingPrice({ ...payload, vehicle }, state.promotions);
+      if (price.promoError) throw new Error(price.promoError);
+      const id = nextId(state.bookings);
+      const promotionCode = payload.promoCode?.trim().toUpperCase() || undefined;
+      const booking: Booking = {
+        id, bookingCode: "BK-" + id.toString(36).toUpperCase(),
+        rentalSubtotal: price.rentalSubtotal, weekendSurcharge: price.weekendSurcharge, deliveryFee: price.deliveryFee,
+        discountAmount: price.discountAmount, platformFee: price.platformFee, totalAmount: price.totalAmount,
+        onlineHoldAmount: price.onlineHoldAmount, directPayAmount: price.directPayAmount,
+        renterId: user.id, renterName: user.fullName, hostId: vehicle.hostId, hostName: vehicle.hostName,
+        vehicleId: vehicle.id, vehicleTitle: vehicle.brandName + " " + vehicle.modelName + " (" + vehicle.manufactureYear + ")",
+        vehicleImage: vehicle.images.find((image) => image.isPrimary)?.imageUrl ?? vehicle.images[0]?.imageUrl ?? "",
+        licensePlate: vehicle.licensePlate, pickupTime: payload.pickupTime, returnTime: payload.returnTime,
+        deliveryType: payload.deliveryType, deliveryAddress: payload.deliveryType === "DELIVERY" ? address : undefined,
+        promotionCode, status: "CONFIRMED", createdAt: new Date().toISOString(),
+      };
+      state.bookings.unshift(booking);
+      state.contracts.push({
+        id: nextId(state.contracts), bookingId: id, contractCode: "HD-" + id.toString(36).toUpperCase(),
+        collateralType: "MOTORBIKE_AND_REG", collateralNote: "Xe máy và đăng ký xe hoặc 15.000.000đ tiền mặt.",
+        status: "DRAFT",
+      });
+      state.promotions = state.promotions.map((promo) => promo.code === promotionCode
+        ? { ...promo, usedCount: promo.usedCount + 1 } : promo);
+      notify(state, booking.renterId, booking, "BOOKING_CONFIRMED", "Đã xác nhận đặt xe");
+      notify(state, booking.hostId, booking, "BOOKING_CONFIRMED", "Có đơn thuê xe mới");
+      return booking;
   });
-
-  const bookings = getBookings();
-  const newId = Date.now();
-  const primaryImg =
-    payload.vehicle.images.find((i) => i.isPrimary)?.imageUrl ||
-    payload.vehicle.images[0]?.imageUrl ||
-    "";
-
-  const newBooking: Booking = {
-    id: newId,
-    bookingCode: `BK-${String(newId).slice(-6)}`,
-    renterId: payload.renterId,
-    renterName: payload.renterName,
-    hostId: payload.vehicle.hostId,
-    hostName: payload.vehicle.hostName,
-    vehicleId: payload.vehicle.id,
-    vehicleTitle: `${payload.vehicle.brandName} ${payload.vehicle.modelName} (${payload.vehicle.manufactureYear})`,
-    vehicleImage: primaryImg,
-    licensePlate: payload.vehicle.licensePlate,
-    pickupTime: payload.pickupTime,
-    returnTime: payload.returnTime,
-    deliveryType: payload.deliveryType,
-    deliveryAddress: payload.deliveryAddress,
-    promotionCode:
-      payload.promoCode && !calc.promoError
-        ? payload.promoCode.trim().toUpperCase()
-        : undefined,
-    rentalSubtotal: calc.rentalSubtotal,
-    weekendSurcharge: calc.weekendSurcharge,
-    deliveryFee: calc.deliveryFee,
-    discountAmount: calc.discountAmount,
-    platformFee: calc.platformFee,
-    totalAmount: calc.totalAmount,
-    onlineHoldAmount: calc.onlineHoldAmount,
-    directPayAmount: calc.directPayAmount,
-    status: "CONFIRMED",
-    createdAt: new Date().toISOString(),
-  };
-
-  saveToStorage(BOOKINGS_KEY, [newBooking, ...bookings]);
-
-  const contracts = getContracts();
-  const newContract: RentalContract = {
-    id: Date.now() + 1,
-    bookingId: newId,
-    contractCode: `HD-${String(newId).slice(-6)}`,
-    collateralType: "MOTORBIKE_AND_REG",
-    collateralNote: "Xe máy + cà vẹt gốc hoặc 15.000.000đ tiền mặt",
-    status: "DRAFT",
-  };
-  saveToStorage(CONTRACTS_KEY, [newContract, ...contracts]);
-
-  return newBooking;
 }
 
-export function updateBookingStatus(
-  bookingId: number,
-  status: BookingStatus
-): Booking[] {
-  const updated = getBookings().map((b) =>
-    b.id === bookingId ? { ...b, status } : b
-  );
-  saveToStorage(BOOKINGS_KEY, updated);
-  return updated;
+function ownedBooking(state: RentalState, id: number, user: User) {
+  const index = state.bookings.findIndex((booking) => booking.id === id);
+  const booking = state.bookings[index];
+  const role = booking ? getBookingRole(booking, user) : null;
+  if (!role) throw new Error("Không tìm thấy đơn đặt xe của bạn.");
+  return { index, booking, role };
 }
 
-export function getContracts(): RentalContract[] {
-  return loadFromStorage<RentalContract[]>(CONTRACTS_KEY, SEED_CONTRACTS);
+export function canCancelBooking(booking: Booking, user: User) {
+  return getBookingRole(booking, user) === "RENTER" &&
+    (booking.status === "CONFIRMED" || booking.status === "PENDING_PAYMENT") &&
+    rentalTime(booking.pickupTime) > Date.now();
 }
 
-export function getContractByBookingId(
-  bookingId: number
-): RentalContract | undefined {
-  return getContracts().find((c) => c.bookingId === bookingId);
-}
-
-export function signContract(
-  bookingId: number,
-  role: "HOST" | "RENTER"
-): RentalContract | undefined {
-  const contracts = getContracts();
-  let result: RentalContract | undefined;
-  const now = new Date().toISOString();
-
-  const updated = contracts.map((c) => {
-    if (c.bookingId !== bookingId) return c;
-    const hostConfirmedAt = role === "HOST" ? now : c.hostConfirmedAt;
-    const renterConfirmedAt = role === "RENTER" ? now : c.renterConfirmedAt;
-    const status =
-      hostConfirmedAt && renterConfirmedAt
-        ? "SIGNED"
-        : hostConfirmedAt
-        ? "HOST_CONFIRMED"
-        : c.status;
-    result = { ...c, hostConfirmedAt, renterConfirmedAt, status };
-    return result;
+export function cancelBooking(id: number, user: User) {
+  return transact((state) => {
+    const { index, booking } = ownedBooking(state, id, user);
+    if (!canCancelBooking(booking, user)) throw new Error("Đơn này không còn có thể hủy.");
+    state.bookings[index] = { ...booking, status: "CANCELLED" };
+    state.contracts = state.contracts.map((contract) => contract.bookingId === id
+      ? { ...contract, status: "VOIDED" } : contract);
+    state.promotions = state.promotions.map((promo) => promo.code === booking.promotionCode
+      ? { ...promo, usedCount: Math.max(0, promo.usedCount - 1) } : promo);
+    notify(state, booking.renterId, booking, "BOOKING_CANCELLED", "Đã hủy chuyến đi");
+    notify(state, booking.hostId, booking, "BOOKING_CANCELLED", "Khách thuê đã hủy đơn");
   });
-
-  saveToStorage(CONTRACTS_KEY, updated);
-  return result;
 }
 
-export function getHandoversByBookingId(bookingId: number): HandoverRecord[] {
-  return loadFromStorage<HandoverRecord[]>(
-    HANDOVERS_KEY,
-    SEED_HANDOVERS
-  ).filter((h) => h.bookingId === bookingId);
-}
-
-export function createHandoverRecord(payload: {
-  bookingId: number;
-  handoverType: HandoverType;
-  odoReading: number;
-  fuelLevelPct: number;
-  conditionNotes: string;
-}): HandoverRecord {
-  const all = loadFromStorage<HandoverRecord[]>(HANDOVERS_KEY, SEED_HANDOVERS);
-  const record: HandoverRecord = {
-    id: Date.now(),
-    bookingId: payload.bookingId,
-    handoverType: payload.handoverType,
-    odoReading: payload.odoReading,
-    fuelLevelPct: payload.fuelLevelPct,
-    conditionNotes: payload.conditionNotes,
-    hostConfirmedAt: new Date().toISOString(),
-    renterConfirmedAt: new Date().toISOString(),
-    createdAt: new Date().toISOString(),
+export function getBookingDetails(id: number, user: User) {
+  const state = rentalState();
+  const booking = state.bookings.find((entry) => entry.id === id);
+  if (!booking || !getBookingRole(booking, user)) return null;
+  return {
+    booking,
+    contract: state.contracts.find((entry) => entry.bookingId === id),
+    handovers: state.handovers.filter((entry) => entry.bookingId === id),
+    disputes: state.disputes.filter((entry) => entry.bookingId === id),
+    review: state.reviews.find((entry) => entry.bookingId === id && entry.vehicleId === booking.vehicleId),
   };
-  saveToStorage(HANDOVERS_KEY, [...all, record]);
-  return record;
+}
+
+export function signContract(id: number, user: User) {
+  return transact((state) => {
+    const { booking, role } = ownedBooking(state, id, user);
+    const index = state.contracts.findIndex((contract) => contract.bookingId === id);
+    const contract = state.contracts[index];
+    if (!contract || booking.status !== "CONFIRMED" || contract.status === "VOIDED" ||
+      (role === "HOST" ? contract.hostConfirmedAt : contract.renterConfirmedAt)) {
+      throw new Error("Hợp đồng không còn chờ chữ ký của bạn.");
+    }
+    const now = new Date().toISOString();
+    const hostConfirmedAt = role === "HOST" ? now : contract.hostConfirmedAt;
+    const renterConfirmedAt = role === "RENTER" ? now : contract.renterConfirmedAt;
+    state.contracts[index] = { ...contract, hostConfirmedAt, renterConfirmedAt,
+      status: hostConfirmedAt && renterConfirmedAt ? "SIGNED" : hostConfirmedAt ? "HOST_CONFIRMED" : "DRAFT" };
+    notify(state, role === "HOST" ? booking.renterId : booking.hostId, booking, "CONTRACT", "Đối tác đã ký hợp đồng");
+  });
+}
+
+function handoverTypeFor(status: BookingStatus): HandoverType | null {
+  if (status === "CONFIRMED") return "CHECK_IN";
+  if (status === "IN_PROGRESS") return "CHECK_OUT";
+  return null;
+}
+
+export function getHandoverType(booking: Booking, contract?: RentalContract) {
+  return contract?.status === "SIGNED" ? handoverTypeFor(booking.status) : null;
+}
+
+export function saveHandover(id: number, user: User, input: {
+  handoverType: HandoverType; odoReading: number; fuelLevelPct: number; conditionNotes: string;
+}) {
+  return transact((state) => {
+    const { booking, role } = ownedBooking(state, id, user);
+    const contract = state.contracts.find((entry) => entry.bookingId === id);
+    const last = state.handovers.find((entry) => entry.bookingId === id && entry.handoverType === "CHECK_IN");
+    if (role !== "HOST" || getHandoverType(booking, contract) !== input.handoverType ||
+      state.handovers.some((entry) => entry.bookingId === id && entry.handoverType === input.handoverType)) {
+      throw new Error("Chủ xe chỉ có thể lập biên bản cho bước giao nhận hiện tại.");
+    }
+    const minimumOdo = input.handoverType === "CHECK_OUT" ? (last?.odoReading ?? 0) : 0;
+    if (!Number.isInteger(input.odoReading) || input.odoReading < minimumOdo ||
+      !Number.isInteger(input.fuelLevelPct) || input.fuelLevelPct < 0 || input.fuelLevelPct > 100) {
+      throw new Error("ODO hoặc mức nhiên liệu không hợp lệ.");
+    }
+    const now = new Date().toISOString();
+    state.handovers.push({ ...input, id: nextId(state.handovers), bookingId: id,
+      conditionNotes: input.conditionNotes.trim(), hostConfirmedAt: now, createdAt: now });
+    notify(state, booking.renterId, booking, "HANDOVER", "Có biên bản giao nhận cần xác nhận");
+  });
+}
+
+export function confirmHandover(id: number, user: User, recordId: number) {
+  return transact((state) => {
+    const { booking, index, role } = ownedBooking(state, id, user);
+    const recordIndex = state.handovers.findIndex((entry) => entry.bookingId === id && entry.id === recordId);
+    const record = state.handovers[recordIndex];
+    if (role !== "RENTER" || !record?.hostConfirmedAt || record.renterConfirmedAt ||
+      handoverTypeFor(booking.status) !== record.handoverType) {
+      throw new Error("Biên bản này không còn chờ xác nhận.");
+    }
+    state.handovers[recordIndex] = { ...record, renterConfirmedAt: new Date().toISOString() };
+    state.bookings[index] = { ...booking, status: record.handoverType === "CHECK_IN" ? "IN_PROGRESS" : "COMPLETED" };
+    notify(state, booking.hostId, booking, "HANDOVER", "Khách thuê đã xác nhận biên bản giao nhận");
+  });
 }
 
 export function getDisputes(): IncidentDispute[] {
-  return loadFromStorage<IncidentDispute[]>(DISPUTES_KEY, SEED_DISPUTES);
+  return rentalState().disputes;
 }
 
-export function createDispute(payload: {
-  bookingId: number;
-  bookingCode: string;
-  reportedByName: string;
-  incidentType: IncidentType;
-  description: string;
-  proposedAmount: number;
-}): IncidentDispute {
-  const all = getDisputes();
-  const item: IncidentDispute = {
-    id: Date.now(),
-    ...payload,
-    hostConfirmed: true,
-    renterConfirmed: false,
-    createdAt: new Date().toISOString(),
-  };
-  saveToStorage(DISPUTES_KEY, [item, ...all]);
-  return item;
+export function createDispute(id: number, user: User, input: {
+  incidentType: IncidentType; description: string; proposedAmount: number;
+}) {
+  return transact((state) => {
+    const { booking, index } = ownedBooking(state, id, user);
+    const description = input.description.trim();
+    if ((booking.status !== "IN_PROGRESS" && booking.status !== "COMPLETED") ||
+      state.disputes.some((entry) => entry.bookingId === id && !entry.resolvedAt) ||
+      !description || !Number.isInteger(input.proposedAmount) || input.proposedAmount < 0) {
+      throw new Error("Không thể gửi báo cáo cho đơn này. Hãy kiểm tra nội dung và số tiền.");
+    }
+    state.disputes.unshift({ ...input, description, id: nextId(state.disputes), bookingId: id,
+      bookingCode: booking.bookingCode, reportedByName: user.fullName, previousBookingStatus: booking.status,
+      hostConfirmed: false, renterConfirmed: false, createdAt: new Date().toISOString() });
+    state.bookings[index] = { ...booking, status: "DISPUTED" };
+  });
 }
 
-export function resolveDispute(
-  id: number,
-  method: ResolutionMethod,
-  agreedAmount: number
-): IncidentDispute[] {
-  const updated = getDisputes().map((d) =>
-    d.id === id
-      ? {
-          ...d,
-          resolutionMethod: method,
-          agreedAmount,
-          hostConfirmed: true,
-          renterConfirmed: true,
-          resolvedAt: new Date().toISOString(),
-        }
-      : d
-  );
-  saveToStorage(DISPUTES_KEY, updated);
-  return updated;
+export function resolveDispute(user: User, id: number, method: ResolutionMethod, agreedAmount: number) {
+  assertStaff(user);
+  return transact((state) => {
+    const index = state.disputes.findIndex((entry) => entry.id === id);
+    const dispute = state.disputes[index];
+    if (!dispute || dispute.resolvedAt || !Number.isInteger(agreedAmount) || agreedAmount < 0) {
+      throw new Error("Báo cáo hoặc số tiền xử lý không hợp lệ.");
+    }
+    state.disputes[index] = { ...dispute, resolutionMethod: method, agreedAmount, resolvedAt: new Date().toISOString() };
+    const bookingIndex = state.bookings.findIndex((entry) => entry.id === dispute.bookingId);
+    const booking = state.bookings[bookingIndex];
+    if (booking?.status === "DISPUTED") {
+      state.bookings[bookingIndex] = { ...booking, status: dispute.previousBookingStatus ?? "COMPLETED" };
+      notify(state, booking.hostId, booking, "DISPUTE", "Báo cáo sự cố đã được xử lý");
+      notify(state, booking.renterId, booking, "DISPUTE", "Báo cáo sự cố đã được xử lý");
+    }
+    return state.disputes;
+  });
 }
 
 export function getReviewsByVehicleId(vehicleId: number): Review[] {
-  return loadFromStorage<Review[]>(REVIEWS_KEY, SEED_REVIEWS).filter(
-    (r) => r.vehicleId === vehicleId
-  );
+  return rentalState().reviews.filter((review) => review.vehicleId === vehicleId);
 }
 
-export function createReview(payload: {
-  bookingId: number;
-  vehicleId: number;
-  reviewerName: string;
-  rating: number;
-  comment: string;
-}): Review {
-  const all = loadFromStorage<Review[]>(REVIEWS_KEY, SEED_REVIEWS);
-  const item: Review = {
-    id: Date.now(),
-    ...payload,
-    createdAt: new Date().toISOString(),
-  };
-  saveToStorage(REVIEWS_KEY, [item, ...all]);
-  return item;
+export function createReview(id: number, user: User, rating: number, comment: string) {
+  return transact((state) => {
+    const { booking, role } = ownedBooking(state, id, user);
+    if (role !== "RENTER" || booking.status !== "COMPLETED" ||
+      state.reviews.some((review) => review.bookingId === id) || !Number.isInteger(rating) || rating < 1 || rating > 5 || !comment.trim()) {
+      throw new Error("Mỗi chuyến đi đã hoàn thành chỉ được khách thuê đánh giá một lần.");
+    }
+    state.reviews.unshift({ id: nextId(state.reviews), bookingId: id, vehicleId: booking.vehicleId,
+      reviewerName: user.fullName, rating, comment: comment.trim(), createdAt: new Date().toISOString() });
+  });
 }
 
-export function getNotifications(): NotificationItem[] {
-  return loadFromStorage<NotificationItem[]>(NOTIFS_KEY, SEED_NOTIFICATIONS);
+export function getNotifications(userId: number): NotificationItem[] {
+  return rentalState().notifications.filter((item) => item.userId === userId);
 }
 
-export function markNotificationRead(id: number): NotificationItem[] {
-  const updated = getNotifications().map((n) =>
-    n.id === id ? { ...n, isRead: true } : n
-  );
-  saveToStorage(NOTIFS_KEY, updated);
-  return updated;
-}
-
-export function markAllNotificationsRead(): NotificationItem[] {
-  const updated = getNotifications().map((n) => ({ ...n, isRead: true }));
-  saveToStorage(NOTIFS_KEY, updated);
-  return updated;
+export function markNotificationsRead(userId: number, id?: number) {
+  return transact((state) => {
+    state.notifications = state.notifications.map((item) => item.userId === userId && (id === undefined || item.id === id)
+      ? { ...item, isRead: true } : item);
+  });
 }

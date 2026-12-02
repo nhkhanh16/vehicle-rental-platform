@@ -4,19 +4,25 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Bell, LogOut, User } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
+import { useToast } from "@/components/providers/ToastProvider";
 import { getNotifications } from "@/services/bookingService";
 
 export default function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, ready, logout } = useAuth();
-  const unreadCount = ready
-    ? getNotifications().filter((n) => !n.isRead).length
-    : 0;
+  const { user, logout } = useAuth();
+  const { showToast } = useToast();
+  const hydrated = useBrowserStorage();
+  const unreadCount = hydrated && user ? getNotifications(user.id).filter((n) => !n.isRead).length : 0;
 
   async function handleLogout() {
-    await logout();
-    router.replace("/");
+    try {
+      await logout();
+      router.replace("/");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Không thể đăng xuất.", "error");
+    }
   }
 
   const linkClass = (href: string) =>
@@ -27,45 +33,46 @@ export default function Navbar() {
 
   return (
     <header className="border-b border-zinc-200 bg-white">
-      <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
+      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
         <Link
           href="/"
           className="text-base font-semibold tracking-tight text-zinc-900"
         >
-          Vehicle Rental
+          GoRide
         </Link>
 
-        <nav className="flex items-center gap-1 overflow-x-auto">
+        <nav aria-label="Điều hướng chính" className="order-last flex w-full flex-wrap items-center gap-1 sm:order-none sm:w-auto">
           <Link href="/vehicles" className={linkClass("/vehicles")}>
             Tìm xe
           </Link>
-          <Link href="/bookings" className={linkClass("/bookings")}>
+          {(user?.role === "RENTER" || user?.role === "HOST") && <Link href="/bookings" className={linkClass("/bookings")}>
             Chuyến đi
-          </Link>
-          <Link href="/host/vehicles" className={linkClass("/host/vehicles")}>
+          </Link>}
+          {user?.role === "HOST" && <Link href="/host/vehicles" className={linkClass("/host/vehicles")}>
             Chủ xe
-          </Link>
-          <Link href="/admin" className={linkClass("/admin")}>
+          </Link>}
+          {(user?.role === "ADMIN" || user?.role === "STAFF") && <Link href="/admin" className={linkClass("/admin")}>
             Quản trị
-          </Link>
+          </Link>}
         </nav>
 
         <div className="flex shrink-0 items-center gap-2">
-          <Link
+          {user && <Link
             href="/notifications"
-            title="Thông báo"
+            aria-label={unreadCount ? `Thông báo (${unreadCount} chưa đọc)` : "Thông báo"}
             className="relative rounded-md p-1.5 text-zinc-600 hover:bg-zinc-100"
           >
             <Bell className="h-4 w-4" />
             {unreadCount > 0 && (
               <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-red-500" />
             )}
-          </Link>
+          </Link>}
 
           {user ? (
             <div className="flex items-center gap-1.5">
               <Link
                 href="/profile"
+                aria-label="Hồ sơ của tôi"
                 className="flex items-center gap-1.5 rounded-md border border-zinc-200 px-2.5 py-1 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
               >
                 <User className="h-3.5 w-3.5 text-zinc-500" />

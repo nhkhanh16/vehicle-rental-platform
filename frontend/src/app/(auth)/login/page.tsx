@@ -6,6 +6,14 @@ import { FormEvent, useState } from "react";
 import { LogIn } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useToast } from "@/components/providers/ToastProvider";
+import { DEMO_MODE } from "@/services/demoMode";
+import { DEMO_PASSWORD } from "@/services/demoAccounts";
+import { SEED_USERS } from "@/data/seed";
+import type { UserRole } from "@/types/rental";
+
+const DEMO_ROLES: Record<UserRole, string> = {
+  RENTER: "Khách thuê", HOST: "Chủ xe", STAFF: "Nhân viên", ADMIN: "Quản trị viên",
+};
 
 export default function LoginPage() {
   const router = useRouter();
@@ -16,16 +24,15 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
+  async function signIn(loginEmail: string, loginPassword: string) {
     if (submitting) return;
     setError(null);
     setSubmitting(true);
     try {
-      const loggedIn = await login(email, password);
+      const loggedIn = await login(loginEmail, loginPassword);
       showToast(`Chào mừng ${loggedIn.fullName} quay trở lại!`);
       const next = new URLSearchParams(window.location.search).get("next");
-      if (next === "/bookings/checkout" || next?.startsWith("/bookings/checkout?")) {
+      if (next && /^\/(?:bookings(?:\/\d+|\/checkout)?|profile|notifications|host\/vehicles|admin(?:\/[a-z-]+)?)(?:\?|$)/.test(next)) {
         router.replace(next);
       } else if (loggedIn.role === "ADMIN" || loggedIn.role === "STAFF") {
         router.replace("/admin");
@@ -56,7 +63,7 @@ export default function LoginPage() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+      <form onSubmit={(event: FormEvent) => { event.preventDefault(); void signIn(email, password); }} className="mt-6 space-y-4">
         <div>
           <label htmlFor="login-email" className="mb-1.5 block text-sm font-medium text-slate-700">
             Email
@@ -96,6 +103,21 @@ export default function LoginPage() {
           <span>{submitting ? "Đang đăng nhập..." : "Đăng nhập"}</span>
         </button>
       </form>
+
+      {DEMO_MODE && (
+        <div className="mt-5 border-t border-slate-200 pt-4">
+          <p className="mb-2 text-sm font-medium text-slate-700">Đăng nhập bằng tài khoản mẫu</p>
+          <div className="grid grid-cols-2 gap-2">
+            {SEED_USERS.map((account) => (
+              <button key={account.id} type="button" disabled={submitting}
+                onClick={() => signIn(account.email, DEMO_PASSWORD)}
+                className="rounded-lg border border-slate-300 px-2 py-2 text-sm hover:bg-slate-50 disabled:opacity-50">
+                {DEMO_ROLES[account.role]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <p className="mt-6 text-center text-sm text-slate-600">
         Chưa có tài khoản?{" "}

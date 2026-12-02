@@ -1,137 +1,41 @@
 "use client";
 
-import { useState } from "react";
-import { Check, X } from "lucide-react";
-import { useToast } from "@/components/providers/ToastProvider";
+import Image from "next/image";
+import ReviewActions from "@/components/admin/ReviewActions";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { getAllDocuments, reviewKycDocument } from "@/services/authService";
-import { UserDocument } from "@/types/rental";
-import {
-  DOC_TYPE_LABELS,
-  VERIFICATION_STATUS_META,
-} from "@/utils/format";
+import { DOC_TYPE_LABELS, VERIFICATION_STATUS_META, formatDateTime } from "@/utils/format";
 
 export default function AdminKycPage() {
-  const { showToast } = useToast();
-  const [docs, setDocs] = useState<UserDocument[]>(() => getAllDocuments());
-  const [rejectingId, setRejectingId] = useState<number | null>(null);
-  const [rejectReason, setRejectReason] = useState("");
+  const { user } = useAuth();
+  useBrowserStorage();
+  const documents = getAllDocuments().slice().sort((first, second) =>
+    Number(first.verificationStatus !== "PENDING") - Number(second.verificationStatus !== "PENDING"));
 
-  function handleApprove(id: number) {
-    setDocs(reviewKycDocument(id, "APPROVED"));
-    showToast("Đã duyệt hồ sơ KYC.");
-  }
-
-  function handleConfirmReject(id: number) {
-    setDocs(
-      reviewKycDocument(
-        id,
-        "REJECTED",
-        rejectReason.trim() || "Ảnh giấy tờ chưa rõ nét"
-      )
-    );
-    setRejectingId(null);
-    setRejectReason("");
-    showToast("Đã từ chối hồ sơ.");
-  }
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-          Duyệt hồ sơ xác minh KYC
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Kiểm tra CCCD và Giấy phép lái xe của thành viên.
-        </p>
-      </div>
-
-      <div className="space-y-3">
-        {docs.map((doc) => {
-          const meta = VERIFICATION_STATUS_META[doc.verificationStatus];
-          return (
-            <div
-              key={doc.id}
-              className="rounded-2xl border border-slate-200 bg-white p-4"
-            >
-              <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-slate-900">
-                      {doc.userName || `Thành viên #${doc.userId}`}
-                    </span>
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${meta.className}`}
-                    >
-                      {meta.label}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Loại: <strong>{DOC_TYPE_LABELS[doc.docType]}</strong> • Số:{" "}
-                    <span className="font-mono">{doc.docNumber}</span>
-                  </p>
-                  {doc.rejectionReason && (
-                    <p className="mt-1 text-xs text-rose-600">
-                      Lý do từ chối: {doc.rejectionReason}
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex gap-2">
-                  {doc.verificationStatus !== "APPROVED" && (
-                    <button
-                      type="button"
-                      onClick={() => handleApprove(doc.id)}
-                      className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500"
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                      <span>Duyệt</span>
-                    </button>
-                  )}
-                  {doc.verificationStatus !== "REJECTED" && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRejectingId(doc.id);
-                        setRejectReason("");
-                      }}
-                      className="inline-flex items-center gap-1 rounded-xl border border-rose-300 px-3 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                      <span>Từ chối</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {rejectingId === doc.id && (
-                <div className="mt-3 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
-                  <input
-                    type="text"
-                    placeholder="Nhập lý do từ chối..."
-                    value={rejectReason}
-                    onChange={(e) => setRejectReason(e.target.value)}
-                    className="flex-1 rounded-xl border border-slate-300 px-3 py-1.5 text-xs focus:border-rose-500 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleConfirmReject(doc.id)}
-                    className="rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-medium text-white"
-                  >
-                    Xác nhận từ chối
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRejectingId(null)}
-                    className="rounded-xl border border-slate-300 px-3 py-1.5 text-xs text-slate-600"
-                  >
-                    Hủy
-                  </button>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
+  return <div className="space-y-5">
+    <h1 className="text-2xl font-bold">Duyệt hồ sơ xác minh KYC</h1>
+    {documents.length === 0 && <p className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600">Chưa có hồ sơ xác minh.</p>}
+    {documents.map((document) => {
+      const meta = VERIFICATION_STATUS_META[document.verificationStatus];
+      return <article key={document.id} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="font-semibold">{document.userName || `Thành viên #${document.userId}`}</h2>
+          <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${meta.className}`}>{meta.label}</span>
+        </div>
+        <p className="text-sm text-slate-700">{DOC_TYPE_LABELS[document.docType]} · {document.docNumber}</p>
+        <p className="text-xs text-slate-600">Ngày nộp {formatDateTime(document.createdAt)}{document.expiryDate && ` · Hết hạn ${document.expiryDate.split("-").reverse().join("/")}`}</p>
+        {document.rejectionReason && <p className="text-sm text-rose-700">Lý do từ chối: {document.rejectionReason}</p>}
+        <details className="rounded-xl bg-slate-50 p-3 text-sm">
+          <summary className="cursor-pointer font-medium">Xem ảnh giấy tờ</summary>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <figure><Image unoptimized src={document.frontImageUrl} width={360} height={200} alt="Giấy tờ mặt trước" className="h-44 w-full rounded-lg object-contain" /><figcaption>Mặt trước</figcaption></figure>
+            <figure><Image unoptimized src={document.backImageUrl} width={360} height={200} alt="Giấy tờ mặt sau" className="h-44 w-full rounded-lg object-contain" /><figcaption>Mặt sau</figcaption></figure>
+          </div>
+        </details>
+        {user && document.verificationStatus === "PENDING" && <ReviewActions onReview={(accepted, reason) =>
+          reviewKycDocument(user, document.id, accepted ? "APPROVED" : "REJECTED", reason)} />}
+      </article>;
+    })}
+  </div>;
 }
