@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
+import AdminAccess from "@/components/auth/AdminAccess";
 import { useToast } from "@/components/providers/ToastProvider";
 import {
   createFeature,
@@ -18,6 +19,10 @@ const EMPTY_FORM: FeatureRequest = {
 };
 
 export default function AdminFeaturesPage() {
+  return <AdminAccess adminOnly><FeatureManager /></AdminAccess>;
+}
+
+function FeatureManager() {
   const { showToast } = useToast();
   const [features, setFeatures] = useState<Feature[]>([]);
   const [form, setForm] = useState<FeatureRequest>(EMPTY_FORM);

@@ -13,14 +13,12 @@ function errorResponse(message: string, status: number) {
 function isAllowed(path: string, method: string) {
   switch (method) {
     case "GET":
-      return ["auth/me", "health", "car-models", "features", "admin/users"].includes(path);
+      return ["auth/me", "health", "car-models", "features"].includes(path);
     case "POST":
       return ["auth/login", "auth/register", "auth/logout", "car-models", "features"].includes(path);
     case "PUT":
     case "DELETE":
       return /^(?:car-models|features)\/[1-9]\d*$/.test(path);
-    case "PATCH":
-      return /^admin\/users\/[1-9]\d*\/status$/.test(path);
     default:
       return false;
   }
@@ -54,7 +52,7 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
   }
 
   const headers = new Headers({ Accept: "application/json" });
-  const requiresSession = path === "auth/me" || path === "admin/users" ||
+  const requiresSession = path === "auth/me" ||
     (method !== "GET" && !path.startsWith("auth/"));
   if (requiresSession) {
     const token = request.cookies.get(SESSION_COOKIE)?.value;
@@ -63,7 +61,7 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
   }
 
   let body: string | undefined;
-  if (method === "POST" || method === "PUT" || method === "PATCH") {
+  if (method === "POST" || method === "PUT") {
     const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
     if (contentType !== "application/json") return errorResponse("Dữ liệu phải ở dạng JSON.", 415);
     headers.set("Content-Type", "application/json");
@@ -71,8 +69,7 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
   }
 
   try {
-    const query = path === "admin/users" ? request.nextUrl.search : "";
-    const upstream = await fetch(API_BASE_URL + "/" + path + query, {
+    const upstream = await fetch(API_BASE_URL + "/" + path, {
       method,
       headers,
       body,
@@ -99,5 +96,5 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
   }
 }
 
-export { handleRequest as GET, handleRequest as POST, handleRequest as PUT, handleRequest as PATCH, handleRequest as DELETE };
+export { handleRequest as GET, handleRequest as POST, handleRequest as PUT, handleRequest as DELETE };
 

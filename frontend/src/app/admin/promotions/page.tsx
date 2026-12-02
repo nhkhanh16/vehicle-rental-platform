@@ -1,172 +1,110 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import { Plus } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import AdminAccess from "@/components/auth/AdminAccess";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { useToast } from "@/components/providers/ToastProvider";
-import {
-  createPromotion,
-  getPromotions,
-  togglePromotionStatus,
-} from "@/services/bookingService";
-import { DiscountType, Promotion } from "@/types/rental";
-import { formatVND } from "@/utils/format";
+import { createPromotion, getPromotions, togglePromotionStatus } from "@/services/bookingService";
+import type { DiscountType } from "@/types/rental";
+import { formatDateTime, formatVND } from "@/utils/format";
+import { rentalTime, vietnamInputTime } from "@/utils/rentalTime";
+
+const input = "mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-sm";
+const button = "rounded-xl bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white disabled:opacity-50";
 
 export default function AdminPromotionsPage() {
-  const { showToast } = useToast();
-  const [promos, setPromos] = useState<Promotion[]>(() => getPromotions());
-  const [code, setCode] = useState("");
-  const [discountType, setDiscountType] = useState<DiscountType>("PERCENT");
-  const [discountValue, setDiscountValue] = useState(15);
-  const [minOrderValue, setMinOrderValue] = useState(500000);
-  const [error, setError] = useState<string | null>(null);
+  return <AdminAccess adminOnly><PromotionManager /></AdminAccess>;
+}
 
-  function handleCreate(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
+function PromotionManager() {
+  const { user } = useAuth();
+  const { showToast } = useToast();
+  useBrowserStorage();
+  const [discountType, setDiscountType] = useState<DiscountType>("PERCENT");
+  const [saving, setSaving] = useState(false);
+  const [now] = useState(() => Date.now());
+  const promos = getPromotions();
+
+  async function run(action: () => Promise<unknown>, message: string) {
+    if (saving) return;
+    setSaving(true);
     try {
-      createPromotion({
-        code,
-        discountType,
-        discountValue,
-        maxDiscountAmount: discountType === "PERCENT" ? 300000 : undefined,
-        minOrderValue,
-        validFrom: new Date().toISOString(),
-        validTo: "2027-12-31T23:59:59Z",
-        usageLimit: 100,
-        isActive: true,
-      });
-      setCode("");
-      setPromos(getPromotions());
-      showToast("Đã tạo mã khuyến mãi mới.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Lỗi tạo mã");
+      await action();
+      showToast(message);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Không thể cập nhật khuyến mãi.", "error");
+    } finally {
+      setSaving(false);
     }
   }
 
-  function handleToggle(id: number) {
-    setPromos(togglePromotionStatus(id));
-    showToast("Đã cập nhật trạng thái mã.");
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!user) return;
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const max = Number(fields.get("maximum"));
+    void run(async () => {
+      await createPromotion(user, {
+        code: String(fields.get("code")), discountType,
+        discountValue: Number(fields.get("value")), minOrderValue: Number(fields.get("minimum")),
+        maxDiscountAmount: discountType === "PERCENT" && max ? max : undefined,
+        validFrom: String(fields.get("start") || new Date().toISOString()),
+        validTo: String(fields.get("end")), usageLimit: Number(fields.get("limit")), isActive: true,
+      });
+      form.reset();
+    }, "Đã tạo mã khuyến mãi.");
   }
 
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-          Quản lý Mã khuyến mãi
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Tạo và bật/tắt mã giảm giá áp dụng khi khách đặt xe.
-        </p>
-      </div>
+  return <div className="space-y-6">
+    <h1 className="text-2xl font-bold">Quản lý mã khuyến mãi</h1>
+    <form onSubmit={submit} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+      <h2 className="font-semibold">Tạo mã mới</h2>
+      <fieldset disabled={saving} className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        <label>Mã khuyến mãi<input name="code" className={input + " uppercase"} minLength={2} maxLength={30} required /></label>
+        <label>Loại giảm giá<select className={input} value={discountType} onChange={(event) => setDiscountType(event.target.value as DiscountType)}>
+          <option value="PERCENT">Phần trăm (%)</option><option value="FIXED">Số tiền (₫)</option>
+        </select></label>
+        <label>Mức giảm<input name="value" className={input} type="number" min={1} max={discountType === "PERCENT" ? 100 : undefined} required /></label>
+        <label>Giá trị đơn tối thiểu (₫)<input name="minimum" className={input} type="number" min={0} defaultValue={0} required /></label>
+        <label>Bắt đầu (giờ Việt Nam)<input name="start" className={input} type="datetime-local" /><span className="text-xs text-slate-500">Để trống nếu áp dụng ngay</span></label>
+        <label>Hết hạn (giờ Việt Nam)<input name="end" className={input} type="datetime-local" min={vietnamInputTime(now)} required /></label>
+        <label>Giới hạn lượt dùng<input name="limit" className={input} type="number" min={1} defaultValue={100} required /></label>
+        {discountType === "PERCENT" && <label>Mức giảm tối đa (₫)<input name="maximum" className={input} type="number" min={1} /></label>}
+      </fieldset>
+      <button type="submit" className={button} disabled={saving}>Tạo mã</button>
+    </form>
 
-      {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
-          {error}
-        </div>
-      )}
-
-      <form
-        onSubmit={handleCreate}
-        className="rounded-2xl border border-slate-200 bg-white p-5"
-      >
-        <h2 className="mb-4 text-base font-semibold text-slate-900">
-          Tạo mã khuyến mãi mới
-        </h2>
-        <div className="grid gap-4 sm:grid-cols-4">
-          <input
-            type="text"
-            required
-            placeholder="Mã (VD: TET2027)"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm uppercase focus:border-emerald-600 focus:outline-none"
-          />
-          <select
-            value={discountType}
-            onChange={(e) => setDiscountType(e.target.value as DiscountType)}
-            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
-          >
-            <option value="PERCENT">Phần trăm (%)</option>
-            <option value="FIXED">Số tiền cố định (VND)</option>
-          </select>
-          <input
-            type="number"
-            required
-            value={discountValue}
-            onChange={(e) => setDiscountValue(Number(e.target.value))}
-            placeholder="Giá trị giảm"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
-          />
-          <input
-            type="number"
-            required
-            value={minOrderValue}
-            onChange={(e) => setMinOrderValue(Number(e.target.value))}
-            placeholder="Đơn tối thiểu"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
-          />
-        </div>
-        <button
-          type="submit"
-          className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500"
-        >
-          <Plus className="h-4 w-4" />
-          <span>Tạo mã</span>
-        </button>
-      </form>
-
-      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
-            <tr>
-              <th className="px-4 py-3">Mã</th>
-              <th className="px-4 py-3">Mức giảm</th>
-              <th className="px-4 py-3">Đơn tối thiểu</th>
-              <th className="px-4 py-3">Đã dùng</th>
-              <th className="px-4 py-3">Trạng thái</th>
-              <th className="px-4 py-3 text-right">Thao tác</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200">
-            {promos.map((p) => (
-              <tr key={p.id}>
-                <td className="px-4 py-3 font-mono font-bold text-slate-900">
-                  {p.code}
-                </td>
-                <td className="px-4 py-3">
-                  {p.discountType === "PERCENT"
-                    ? `${p.discountValue}%`
-                    : formatVND(p.discountValue)}
-                </td>
-                <td className="px-4 py-3">{formatVND(p.minOrderValue)}</td>
-                <td className="px-4 py-3">
-                  {p.usedCount}/{p.usageLimit}
-                </td>
-                <td className="px-4 py-3">
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                      p.isActive
-                        ? "bg-emerald-50 text-emerald-700"
-                        : "bg-slate-100 text-slate-500"
-                    }`}
-                  >
-                    {p.isActive ? "Đang bật" : "Đã tắt"}
-                  </span>
-                </td>
-                <td className="px-4 py-3 text-right">
-                  <button
-                    type="button"
-                    onClick={() => handleToggle(p.id)}
-                    className="text-xs font-medium text-sky-600 hover:underline"
-                  >
-                    {p.isActive ? "Tắt mã" : "Bật mã"}
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+    <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+      <table className="w-full text-left text-sm">
+        <caption className="sr-only">Danh sách mã khuyến mãi</caption>
+        <thead className="bg-slate-50 text-slate-700"><tr>
+          {["Mã", "Mức giảm", "Đơn tối thiểu", "Hiệu lực", "Đã dùng", "Trạng thái", "Thao tác"].map((label) =>
+            <th key={label} scope="col" className="whitespace-nowrap px-4 py-3 font-medium">{label}</th>)}
+        </tr></thead>
+        <tbody className="divide-y divide-slate-200">
+          {promos.map((promo) => {
+            const expired = rentalTime(promo.validTo) < now;
+            const status = !promo.isActive ? "Đang tắt" : expired ? "Hết hạn" :
+              promo.usedCount >= promo.usageLimit ? "Hết lượt" : rentalTime(promo.validFrom) > now ? "Chưa bắt đầu" : "Đang áp dụng";
+            return <tr key={promo.id}>
+              <th scope="row" className="px-4 py-3 font-mono">{promo.code}</th>
+              <td className="whitespace-nowrap px-4 py-3">{promo.discountType === "PERCENT" ? promo.discountValue + "%" : formatVND(promo.discountValue)}
+                {promo.maxDiscountAmount && <p className="text-xs text-slate-600">Tối đa {formatVND(promo.maxDiscountAmount)}</p>}</td>
+              <td className="whitespace-nowrap px-4 py-3">{formatVND(promo.minOrderValue)}</td>
+              <td className="whitespace-nowrap px-4 py-3 text-xs">{formatDateTime(promo.validFrom)}<br />{formatDateTime(promo.validTo)}</td>
+              <td className="whitespace-nowrap px-4 py-3">{promo.usedCount}/{promo.usageLimit}</td>
+              <td className="whitespace-nowrap px-4 py-3">{status}</td>
+              <td className="whitespace-nowrap px-4 py-3">{(promo.isActive || !expired) && <button type="button" disabled={saving}
+                className="font-medium text-emerald-800 underline disabled:opacity-50"
+                onClick={() => { if (user) void run(() => togglePromotionStatus(user, promo.id), "Đã cập nhật mã."); }}>
+                {promo.isActive ? "Tắt mã" : "Bật mã"}</button>}</td>
+            </tr>;
+          })}
+        </tbody>
+      </table>
+      {!promos.length && <p className="p-4 text-sm text-slate-600">Chưa có mã khuyến mãi.</p>}
     </div>
-  );
+  </div>;
 }

@@ -8,14 +8,14 @@ import {
   formatVND,
 } from "@/utils/format";
 
-export default function VehicleCard({ vehicle }: { vehicle: Vehicle }) {
+export default function VehicleCard({ vehicle, period }: { vehicle: Vehicle; period?: { pickup: string; return: string } }) {
   const primaryImage =
     vehicle.images.find((img) => img.isPrimary)?.imageUrl ||
     vehicle.images[0]?.imageUrl;
 
   return (
     <Link
-      href={`/vehicles/${vehicle.id}`}
+      href={`/vehicles/${vehicle.id}${period ? "?" + new URLSearchParams(period) : ""}`}
       className="flex flex-col overflow-hidden rounded-lg border border-zinc-200 bg-white transition-colors hover:border-zinc-400"
     >
       <div className="relative h-44 w-full bg-zinc-100">

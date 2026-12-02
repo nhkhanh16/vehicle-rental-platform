@@ -7,11 +7,15 @@ import {
   VerificationStatus,
 } from "@/types/rental";
 import { apiRequest, ApiError } from "./apiClient";
-import { loadFromStorage, saveToStorage } from "./storage";
+import { DEMO_MODE } from "./demoMode";
+import { currentDemoUser, loginDemoUser, logoutDemoUser, registerDemoUser } from "./demoAccounts";
+import { loadFromStorage, saveToStorage, withMockStorageLock } from "./storage";
+import { vietnamInputTime } from "@/utils/rentalTime";
 
 const DOCS_KEY = "goride_user_docs";
 
 export async function getCurrentUser(signal?: AbortSignal): Promise<User | null> {
+  if (DEMO_MODE) return currentDemoUser();
   try {
     return await apiRequest<User>("/auth/me", { signal });
   } catch (error) {
@@ -21,6 +25,7 @@ export async function getCurrentUser(signal?: AbortSignal): Promise<User | null>
 }
 
 export async function loginUser(email: string, password: string): Promise<User> {
+  if (DEMO_MODE) return loginDemoUser(email, password);
   try {
     return await apiRequest<User>("/auth/login", {
       method: "POST",
@@ -43,64 +48,73 @@ export interface RegisterInput {
 }
 
 export function registerUser(payload: RegisterInput): Promise<User> {
+  if (DEMO_MODE) return registerDemoUser(payload);
   return apiRequest<User>("/auth/register", {
     method: "POST",
     body: JSON.stringify(payload),
   });
 }
 
-export function logoutUser(): Promise<void> {
+export async function logoutUser(): Promise<void> {
+  if (DEMO_MODE) return logoutDemoUser();
   return apiRequest<void>("/auth/logout", { method: "POST" });
 }
 
 export function getAllDocuments(): UserDocument[] {
-  return loadFromStorage<UserDocument[]>(DOCS_KEY, SEED_DOCUMENTS);
+  return loadFromStorage<UserDocument[]>(DOCS_KEY, DEMO_MODE ? SEED_DOCUMENTS : []);
 }
 
 export function getDocumentsByUser(userId: number): UserDocument[] {
   return getAllDocuments().filter((d) => d.userId === userId);
 }
 
-export function submitKycDocument(payload: {
-  userId: number;
-  userName: string;
+export async function submitKycDocument(user: User, payload: {
   docType: DocType;
   docNumber: string;
   frontImageUrl: string;
   backImageUrl: string;
   expiryDate?: string;
-}): UserDocument {
-  const docs = getAllDocuments();
-  const newDoc: UserDocument = {
-    id: Date.now(),
-    userId: payload.userId,
-    userName: payload.userName,
-    docType: payload.docType,
-    docNumber: payload.docNumber.trim(),
-    frontImageUrl: payload.frontImageUrl.trim(),
-    backImageUrl: payload.backImageUrl.trim(),
-    expiryDate: payload.expiryDate,
-    verificationStatus: "PENDING",
-    createdAt: new Date().toISOString(),
-  };
-  saveToStorage(DOCS_KEY, [newDoc, ...docs]);
-  return newDoc;
+}): Promise<UserDocument> {
+  const docNumber = payload.docNumber.trim();
+  const today = vietnamInputTime(Date.now()).slice(0, 10);
+  if (user.status !== "ACTIVE" || !["RENTER", "HOST"].includes(user.role) ||
+    !/^\d{9,15}$/.test(docNumber) || !payload.frontImageUrl || !payload.backImageUrl ||
+    (payload.expiryDate && payload.expiryDate < today)) {
+    throw new Error("Kiểm tra số, ảnh hai mặt và ngày hết hạn của giấy tờ.");
+  }
+
+  return withMockStorageLock(() => {
+    const docs = getAllDocuments();
+    if (docs.some((doc) => doc.userId === user.id && doc.docType === payload.docType &&
+      (doc.verificationStatus === "PENDING" || (doc.verificationStatus === "APPROVED" && (!doc.expiryDate || doc.expiryDate >= today))))) {
+      throw new Error("Loại giấy tờ này đang chờ duyệt hoặc đã được xác minh và còn hạn.");
+    }
+    const newDoc: UserDocument = {
+      ...payload, docNumber, id: docs.reduce((next, doc) => Math.max(next, doc.id + 1), Date.now()),
+      userId: user.id, userName: user.fullName, verificationStatus: "PENDING", createdAt: new Date().toISOString(),
+    };
+    saveToStorage(DOCS_KEY, [newDoc, ...docs]);
+    return newDoc;
+  });
 }
 
-export function reviewKycDocument(
+export async function reviewKycDocument(
+  reviewer: User,
   docId: number,
-  status: VerificationStatus,
+  status: Exclude<VerificationStatus, "PENDING">,
   rejectionReason?: string
-): UserDocument[] {
-  const docs = getAllDocuments().map((d) =>
-    d.id === docId
-      ? {
-          ...d,
-          verificationStatus: status,
-          rejectionReason: status === "REJECTED" ? rejectionReason : undefined,
-        }
-      : d
-  );
-  saveToStorage(DOCS_KEY, docs);
-  return docs;
+): Promise<void> {
+  if (!["ADMIN", "STAFF"].includes(reviewer.role) || reviewer.status !== "ACTIVE") throw new Error("Bạn không có quyền duyệt hồ sơ.");
+  if (status === "REJECTED" && !rejectionReason?.trim()) throw new Error("Vui lòng nhập lý do từ chối.");
+  return withMockStorageLock(() => {
+    const docs = getAllDocuments();
+    const doc = docs.find((entry) => entry.id === docId && entry.verificationStatus === "PENDING");
+    if (!doc) throw new Error("Hồ sơ không còn chờ duyệt.");
+    if (status === "APPROVED" && doc.expiryDate && doc.expiryDate < vietnamInputTime(Date.now()).slice(0, 10)) {
+      throw new Error("Giấy tờ đã hết hạn.");
+    }
+    saveToStorage(DOCS_KEY, docs.map((entry) => entry === doc ? {
+      ...entry, verificationStatus: status, rejectionReason: status === "REJECTED" ? rejectionReason?.trim() : undefined,
+    } : entry));
+  });
 }
