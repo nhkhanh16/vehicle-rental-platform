@@ -14,15 +14,19 @@ node scripts/setup-env.mjs
 
 Khi chạy node scripts/setup-env.mjs hãy kiểm tra các thông tin về: GOOGLE_CLIENT_ID trong backend/.env (mẫu ở backend/.env.example) và NEXT_PUBLIC_GOOGLE_CLIENT_ID trong frontend/.env.local (mẫu ở frontend/.env.example), nếu không nó đã có sẳn thì chạy chương trình nếu nó không có cần đăng kí Google OAuth và điền Client ID vào
 
-### Cách 1. Dùng Docker
+### Cách 1. Dùng Docker (cả database, backend và frontend)
 
 Khởi động Docker Desktop hoặc Docker Engine có Compose, rồi chạy từ thư mục gốc.
 
 ```bash
+node scripts/setup-env.mjs
 docker compose up -d --build
+docker compose ps
 ```
 
-### Cách 2. Dùng PostgreSQL và Java trên máy
+Frontend chạy tại `http://localhost:3000`; backend tại `http://localhost:8080`.
+
+### Cách 2. Chạy database bằng Docker, backend bằng Java trên máy
 
 Cài Java 21 và PostgreSQL 16. Tạo database `vehicle_rental_db` trong PostgreSQL, rồi sửa `POSTGRES_USER` và `POSTGRES_PASSWORD` trong `backend/.env` cho khớp tài khoản PostgreSQL của bạn. Mặc định backend kết nối tới `localhost:5432`.
 
@@ -35,7 +39,7 @@ Trên Linux hoặc macOS, dùng `sh ./mvnw spring-boot:run` trong thư mục `ba
 
 ## Chạy frontend
 
-Mở terminal khác ở thư mục gốc.
+Khi dùng Docker Compose ở trên, frontend đã được khởi động cùng các service khác. Nếu muốn chạy frontend trực tiếp trên máy để phát triển, mở terminal khác ở thư mục gốc:
 
 ```bash
 cd frontend
@@ -43,7 +47,7 @@ npm ci
 npm run dev
 ```
 
-Mở [giao diện GoRide](http://localhost:3000) hoặc [khu quản trị](http://localhost:3000/admin). Nếu backend dùng địa chỉ khác, sao chép `frontend/.env.example` thành `frontend/.env.local` và sửa `NEXT_PUBLIC_API_URL`.
+Mở [giao diện GoRide](http://localhost:3000) hoặc [khu quản trị](http://localhost:3000/admin). Khi chạy frontend ngoài Docker và backend ở địa chỉ khác, sao chép `frontend/.env.example` thành `frontend/.env.local` và sửa `NEXT_PUBLIC_API_URL`.
 
 ## Thử API và tài khoản mẫu
 
