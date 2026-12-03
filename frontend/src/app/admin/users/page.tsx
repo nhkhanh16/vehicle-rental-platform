@@ -105,7 +105,7 @@ function AccountManager({ currentUserEmail }: { currentUserEmail: string }) {
   return (
     <section className="space-y-5">
       <h1 className="text-2xl font-bold tracking-tight text-slate-900">Quản lý tài khoản</h1>
-      <p className="text-sm text-slate-600">Danh sách tài khoản demo. Thay đổi trạng thái chỉ áp dụng cho dữ liệu mô phỏng.</p>
+      <p className="text-sm text-slate-600">Tìm kiếm tài khoản và tạm khóa hoặc mở khóa quyền truy cập.</p>
 
       <form onSubmit={applyFilters} className="rounded-2xl border border-slate-200 bg-white p-4">
         <fieldset disabled={updating} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_auto] lg:items-end">

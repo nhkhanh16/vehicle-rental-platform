@@ -1,7 +1,6 @@
 import {
   Booking,
   HandoverRecord,
-  IncidentDispute,
   NotificationItem,
   Promotion,
   RentalContract,
@@ -355,21 +354,6 @@ export const SEED_CONTRACTS: RentalContract[] = [
 ];
 
 export const SEED_HANDOVERS: HandoverRecord[] = [];
-
-export const SEED_DISPUTES: IncidentDispute[] = [
-  {
-    id: 1,
-    bookingId: 1,
-    bookingCode: "BK-20261101",
-    reportedByName: "Trần Hoàng Nam",
-    incidentType: "LATE_RETURN",
-    description: "Khách trả xe trễ 2 giờ so với hợp đồng do kẹt xe cao tốc.",
-    proposedAmount: 200000,
-    hostConfirmed: true,
-    renterConfirmed: false,
-    createdAt: "2026-11-28T19:00:00Z",
-  },
-];
 
 export const SEED_REVIEWS: Review[] = [
   {

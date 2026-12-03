@@ -1,5 +1,7 @@
 import type { User, UserRole, UserStatus } from "@/types/rental";
 import { listDemoUsers, setDemoUserStatus } from "./demoAccounts";
+import { apiRequest } from "./apiClient";
+import { DEMO_MODE } from "./demoMode";
 
 export type AdminUser = Pick<User, "id" | "email" | "fullName" | "role" | "status">;
 
@@ -13,6 +15,15 @@ export type ManagedUserStatus = Extract<UserStatus, "ACTIVE" | "SUSPENDED">;
 
 export async function getAdminUsers(filters: AdminUserFilters, signal: AbortSignal): Promise<AdminUser[]> {
   signal.throwIfAborted();
+  if (!DEMO_MODE) {
+    const params = new URLSearchParams();
+    if (filters.query) params.set("query", filters.query);
+    if (filters.role) params.set("role", filters.role);
+    if (filters.status) params.set("status", filters.status);
+    const query = params.toString();
+    const suffix = query ? `?${query}` : "";
+    return apiRequest<AdminUser[]>(`/admin/users${suffix}`, { signal });
+  }
   const query = filters.query.toLocaleLowerCase("vi");
   return listDemoUsers().filter((user) =>
     (!filters.role || user.role === filters.role) &&
@@ -22,5 +33,12 @@ export async function getAdminUsers(filters: AdminUserFilters, signal: AbortSign
 }
 
 export async function updateAdminUserStatus(id: number, status: ManagedUserStatus): Promise<void> {
+  if (!DEMO_MODE) {
+    await apiRequest(`/admin/users/${id}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    });
+    return;
+  }
   setDemoUserStatus(id, status);
 }
