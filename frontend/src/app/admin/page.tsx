@@ -13,28 +13,35 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
-import { listDemoUsers } from "@/services/demoAccounts";
 import { getAllDocuments } from "@/services/authService";
 import { getPromotions } from "@/services/bookingService";
+import { getAdminUsers } from "@/services/adminUserService";
+import { DEMO_MODE } from "@/services/demoMode";
 import {
   checkHealth,
   getCarModels,
   getFeatures,
 } from "@/services/catalogService";
-import { getAllVehicles } from "@/services/vehicleService";
+import { getAdminVehicles } from "@/services/vehicleService";
 import { HealthStatus } from "@/types/catalog";
 
 export default function AdminDashboardPage() {
   const { user } = useAuth();
   useBrowserStorage();
   const canManage = user?.role === "ADMIN";
+  const userId = user?.id;
+  const userRole = user?.role;
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthError, setHealthError] = useState(false);
   const [carModelCount, setCarModelCount] = useState(0);
   const [featureCount, setFeatureCount] = useState(0);
-  const pendingVehicles = getAllVehicles().filter((vehicle) => vehicle.status === "PENDING").length;
-  const pendingKyc = getAllDocuments().filter((doc) => doc.verificationStatus === "PENDING").length;
-  const promoCount = getPromotions().filter((promo) => promo.isActive).length;
+  const [userCount, setUserCount] = useState<number | null>(null);
+  const [userCountError, setUserCountError] = useState(false);
+  const [pendingKyc, setPendingKyc] = useState<number | null>(null);
+  const [kycError, setKycError] = useState(false);
+  const [pendingVehicles, setPendingVehicles] = useState<number | null>(null);
+  const [vehiclesError, setVehiclesError] = useState(false);
+  const promoCount = DEMO_MODE ? getPromotions().filter((promo) => promo.isActive).length : null;
 
   useEffect(() => {
     checkHealth()
@@ -46,6 +53,18 @@ export default function AdminDashboardPage() {
 
     if (!canManage) return;
 
+    const controller = new AbortController();
+    getAdminUsers({ query: "", role: "", status: "" }, controller.signal)
+      .then((users) => {
+        setUserCount(users.length);
+        setUserCountError(false);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setUserCount(null);
+          setUserCountError(true);
+        }
+      });
     getCarModels()
       .then((list) => setCarModelCount(list.length))
       .catch(() => {});
@@ -53,7 +72,30 @@ export default function AdminDashboardPage() {
     getFeatures()
       .then((list) => setFeatureCount(list.length))
       .catch(() => {});
+    return () => controller.abort();
   }, [canManage]);
+
+  useEffect(() => {
+    if (!userId || (userRole !== "ADMIN" && userRole !== "STAFF")) return;
+    const controller = new AbortController();
+    getAdminVehicles("PENDING", controller.signal)
+      .then((vehicles) => {
+        setPendingVehicles(vehicles.length);
+        setVehiclesError(false);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setPendingVehicles(null);
+          setVehiclesError(true);
+        }
+      });
+    getAllDocuments(controller.signal)
+      .then((documents) => setPendingKyc(documents.filter((doc) => doc.verificationStatus === "PENDING").length))
+      .catch(() => {
+        if (!controller.signal.aborted) setKycError(true);
+      });
+    return () => controller.abort();
+  }, [userId, userRole]);
 
   return (
     <div className="space-y-6">
@@ -96,9 +138,9 @@ export default function AdminDashboardPage() {
           className="rounded-2xl border border-slate-200 bg-white p-5 transition-colors hover:border-emerald-400"
         >
           <div className="flex items-center justify-between text-sm text-slate-500">
-            <span>Tài khoản demo</span><Users className="h-4 w-4 text-emerald-600" />
+            <span>{userCountError ? "Không tải được tài khoản" : "Tài khoản"}</span><Users className="h-4 w-4 text-emerald-600" />
           </div>
-          <p className="mt-3 text-2xl font-bold">{listDemoUsers().length}</p>
+            <p className="mt-3 text-2xl font-bold">{userCount ?? "—"}</p>
         </Link>
         <Link
           href="/admin/car-models"
@@ -132,11 +174,11 @@ export default function AdminDashboardPage() {
           className="rounded-2xl border border-slate-200 bg-white p-5 transition-colors hover:border-emerald-400"
         >
           <div className="flex items-center justify-between text-sm text-slate-500">
-            <span>Xe chờ duyệt</span>
+            <span>{vehiclesError ? "Không tải được xe chờ duyệt" : "Xe chờ duyệt"}</span>
             <CarFront className="h-4 w-4 text-amber-500" />
           </div>
           <p className="mt-3 text-2xl font-bold text-slate-900">
-            {pendingVehicles}
+            {pendingVehicles ?? "—"}
           </p>
         </Link>
 
@@ -145,13 +187,13 @@ export default function AdminDashboardPage() {
           className="rounded-2xl border border-slate-200 bg-white p-5 transition-colors hover:border-emerald-400"
         >
           <div className="flex items-center justify-between text-sm text-slate-500">
-            <span>Hồ sơ KYC chờ duyệt</span>
+            <span>{kycError ? "Không tải được hồ sơ KYC" : "Hồ sơ KYC chờ duyệt"}</span>
             <FileCheck2 className="h-4 w-4 text-sky-500" />
           </div>
-          <p className="mt-3 text-2xl font-bold text-slate-900">{pendingKyc}</p>
+            <p className="mt-3 text-2xl font-bold text-slate-900">{pendingKyc ?? "—"}</p>
         </Link>
 
-        {canManage && <Link
+        {canManage && DEMO_MODE && <Link
           href="/admin/promotions"
           className="rounded-2xl border border-slate-200 bg-white p-5 transition-colors hover:border-emerald-400"
         >

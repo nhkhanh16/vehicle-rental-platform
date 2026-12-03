@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Bell, LogOut, User } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
@@ -14,7 +15,34 @@ export default function Navbar() {
   const { user, logout } = useAuth();
   const { showToast } = useToast();
   const hydrated = useBrowserStorage();
-  const unreadCount = hydrated && user ? getNotifications(user.id).filter((n) => !n.isRead).length : 0;
+  const [notificationState, setNotificationState] = useState<
+    | { userId: number; unreadCount: number }
+    | { userId: number; error: true }
+    | null
+  >(null);
+  const userId = user?.id;
+
+  useEffect(() => {
+    if (!hydrated || userId === undefined) return;
+    const controller = new AbortController();
+    getNotifications(userId, controller.signal)
+      .then((items) => setNotificationState({
+        userId,
+        unreadCount: items.filter((item) => !item.isRead).length,
+      }))
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setNotificationState({ userId, error: true });
+          showToast(error instanceof Error ? error.message : "Không thể tải thông báo.", "error");
+        }
+      });
+    return () => controller.abort();
+  }, [hydrated, pathname, userId, showToast]);
+
+  const currentNotificationState = notificationState?.userId === userId ? notificationState : null;
+  const unreadCount = currentNotificationState && "unreadCount" in currentNotificationState
+    ? currentNotificationState.unreadCount : 0;
+  const notificationError = currentNotificationState !== null && "error" in currentNotificationState;
 
   async function handleLogout() {
     try {
@@ -59,7 +87,9 @@ export default function Navbar() {
         <div className="flex shrink-0 items-center gap-2">
           {user && <Link
             href="/notifications"
-            aria-label={unreadCount ? `Thông báo (${unreadCount} chưa đọc)` : "Thông báo"}
+            aria-label={notificationError ? "Không thể tải thông báo" :
+              unreadCount ? `Thông báo (${unreadCount} chưa đọc)` : "Thông báo"}
+            title={notificationError ? "Không thể tải thông báo" : undefined}
             className="relative rounded-md p-1.5 text-zinc-600 hover:bg-zinc-100"
           >
             <Bell className="h-4 w-4" />

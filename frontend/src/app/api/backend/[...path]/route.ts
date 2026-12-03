@@ -11,9 +11,31 @@ function errorResponse(message: string, status: number) {
 }
 
 function isAllowed(path: string, method: string) {
+  const id = "[1-9]\\d*";
   switch (method) {
     case "GET":
-      return ["auth/me", "health", "car-models", "features"].includes(path);
+      return [
+        "auth/me",
+        "health",
+        "car-models",
+        "features",
+        "vehicles",
+        "host/vehicles",
+        "admin/vehicles",
+        "bookings",
+        "host/bookings",
+        "users/me/kyc-documents",
+        "admin/users",
+        "admin/kyc-documents",
+        "notifications",
+      ].includes(path) ||
+        new RegExp(`^(?:vehicles/${id}(?:/availability|/reviews)?|host/vehicles/${id}(?:/availability-blocks)?|admin/vehicles/${id}|bookings/${id}(?:/contract|/handovers|/review)?|host/bookings/${id}|kyc-documents/${id}/images/(?:front|back))$`).test(path);
+    case "PATCH":
+      return new RegExp(`^(?:admin/users/${id}/status|admin/kyc-documents/${id}/review|admin/vehicles/${id}/review|host/vehicles/${id}/status|notifications/${id}/read|notifications/read-all)$`).test(path);
+    case "PUT":
+      return new RegExp(`^(?:(?:car-models|features|host/vehicles)/${id})$`).test(path);
+    case "DELETE":
+      return new RegExp(`^(?:(?:car-models|features)/${id}|host/vehicles/${id}/availability-blocks/${id})$`).test(path);
     case "POST":
       return [
         "auth/login",
@@ -23,10 +45,12 @@ function isAllowed(path: string, method: string) {
         "auth/logout",
         "car-models",
         "features",
-      ].includes(path);
-    case "PUT":
-    case "DELETE":
-      return /^(?:car-models|features)\/[1-9]\d*$/.test(path);
+        "users/me/kyc-documents",
+        "bookings/quote",
+        "bookings",
+        "host/vehicles",
+      ].includes(path) ||
+        new RegExp(`^(?:bookings/${id}/(?:cancel|contract|contract/sign|handovers|handovers/${id}/confirm|reviews)|host/vehicles/${id}/availability-blocks)$`).test(path);
     default:
       return false;
   }
@@ -35,6 +59,7 @@ function isAllowed(path: string, method: string) {
 async function handleRequest(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const path = (await context.params).path.join("/");
   const { method } = request;
+  const id = "[1-9]\\d*";
   if (!isAllowed(path, method)) return errorResponse("API không tồn tại.", 404);
 
   if (method !== "GET") {
@@ -60,24 +85,37 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
   }
 
   const headers = new Headers({ Accept: "application/json" });
-  const requiresSession = path === "auth/me" ||
-    (method !== "GET" && !path.startsWith("auth/"));
+  const publicGet = method === "GET" && (
+    ["health", "car-models", "features", "vehicles"].includes(path) ||
+    new RegExp(`^vehicles/${id}(?:/availability|/reviews)?$`).test(path)
+  );
+  const publicPost = method === "POST" && path === "bookings/quote";
+  const publicAuth = path.startsWith("auth/") && path !== "auth/me" && path !== "auth/logout";
+  const requiresSession = !publicGet && !publicPost && !publicAuth;
   if (requiresSession) {
     const token = request.cookies.get(SESSION_COOKIE)?.value;
     if (!token) return errorResponse("Vui lòng đăng nhập để tiếp tục.", 401);
     headers.set("Authorization", "Bearer " + token);
   }
 
-  let body: string | undefined;
-  if (method === "POST" || method === "PUT") {
+  let body: BodyInit | undefined;
+  if (method === "POST" || method === "PUT" || method === "PATCH") {
     const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
-    if (contentType !== "application/json") return errorResponse("Dữ liệu phải ở dạng JSON.", 415);
-    headers.set("Content-Type", "application/json");
-    body = await request.text();
+    const bodylessAction = method === "POST" && !contentType &&
+      new RegExp(`^bookings/${id}/(?:cancel|contract/sign|handovers/${id}/confirm)$`).test(path);
+    if (bodylessAction) {
+      body = undefined;
+    } else if (contentType === "multipart/form-data" && path === "users/me/kyc-documents") {
+      body = await request.formData();
+    } else {
+      if (contentType !== "application/json") return errorResponse("Dữ liệu phải ở dạng JSON.", 415);
+      headers.set("Content-Type", "application/json");
+      body = await request.text();
+    }
   }
 
   try {
-    const upstream = await fetch(API_BASE_URL + "/" + path, {
+    const upstream = await fetch(API_BASE_URL + "/" + path + request.nextUrl.search, {
       method,
       headers,
       body,
@@ -105,5 +143,5 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
   }
 }
 
-export { handleRequest as GET, handleRequest as POST, handleRequest as PUT, handleRequest as DELETE };
+export { handleRequest as GET, handleRequest as POST, handleRequest as PUT, handleRequest as PATCH, handleRequest as DELETE };
 

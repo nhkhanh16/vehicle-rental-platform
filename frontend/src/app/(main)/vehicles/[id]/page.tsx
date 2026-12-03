@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import {
   ArrowLeft,
   Fuel,
@@ -15,14 +15,15 @@ import {
   Users,
 } from "lucide-react";
 import {
-  calculateBookingPrice,
   canDeliver,
   DEMO_DELIVERY_KM,
   getBookingError,
+  getBookingQuote,
   getReviewsByVehicleId,
 } from "@/services/bookingService";
 import { getVehicleById } from "@/services/vehicleService";
-import type { DeliveryType } from "@/types/rental";
+import type { DeliveryType, Review, Vehicle } from "@/types/rental";
+import { DEMO_MODE } from "@/services/demoMode";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { defaultRentalTimes } from "@/utils/rentalTime";
 import {
@@ -42,14 +43,70 @@ function VehicleDetailContent() {
 
 function VehicleDetail({ id, searchParams }: { id: number; searchParams: URLSearchParams }) {
   const router = useRouter();
-  const vehicle = getVehicleById(id);
-  const reviews = getReviewsByVehicleId(id);
+  const [vehicleResult, setVehicleResult] = useState<{ id: number; vehicle?: Vehicle; error?: string }>();
+  const [reviewResult, setReviewResult] = useState<{ id: number; reviews: Review[]; error?: string }>();
+  const [quoteResult, setQuoteResult] = useState<{
+    key: string;
+    quote?: Awaited<ReturnType<typeof getBookingQuote>>;
+    error?: string;
+  }>();
   const [defaults] = useState(defaultRentalTimes);
   const [activeImgIdx, setActiveImgIdx] = useState(0);
   const [pickupTime, setPickupTime] = useState(searchParams.get("pickup") || defaults.pickup);
   const [returnTime, setReturnTime] = useState(searchParams.get("return") || defaults.return);
   const [deliveryType, setDeliveryType] = useState<DeliveryType>("SELF_PICKUP");
+  const vehicleLoading = vehicleResult?.id !== id;
+  const vehicleError = vehicleResult?.id === id ? vehicleResult.error : "";
+  const vehicle = vehicleResult?.id === id ? vehicleResult.vehicle : undefined;
+  const reviews = reviewResult?.id === id ? reviewResult.reviews : [];
+  const reviewsError = reviewResult?.id === id ? reviewResult.error : "";
 
+  useEffect(() => {
+    const controller = new AbortController();
+    getVehicleById(id, controller.signal)
+      .then((result) => setVehicleResult({ id, vehicle: result }))
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setVehicleResult({ id, error: error instanceof Error ? error.message : "Không tải được thông tin xe." });
+        }
+      });
+    return () => controller.abort();
+  }, [id]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getReviewsByVehicleId(id, controller.signal)
+      .then((reviews) => setReviewResult({ id, reviews }))
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setReviewResult({ id, reviews: [], error: error instanceof Error ? error.message : "Không thể tải đánh giá." });
+        }
+      });
+    return () => controller.abort();
+  }, [id]);
+
+  const bookingError = vehicle ? getBookingError(vehicle, pickupTime, returnTime) : null;
+  const quoteKey = JSON.stringify([id, pickupTime, returnTime, deliveryType]);
+  useEffect(() => {
+    if (!vehicle || bookingError) return;
+    const controller = new AbortController();
+    getBookingQuote(vehicle, pickupTime, returnTime, deliveryType, undefined, controller.signal)
+      .then((quote) => setQuoteResult({ key: quoteKey, quote }))
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setQuoteResult({ key: quoteKey, error: error instanceof Error ? error.message : "Không thể tính giá thuê." });
+        }
+      });
+    return () => controller.abort();
+  }, [vehicle, pickupTime, returnTime, deliveryType, bookingError, quoteKey]);
+
+  const currentQuote = quoteResult?.key === quoteKey ? quoteResult : undefined;
+  const quote = currentQuote?.quote;
+  const quoteError = currentQuote?.error ?? "";
+  const quoteLoading = Boolean(vehicle && !bookingError && !currentQuote);
+
+  if (vehicleLoading) return <p className="p-8 text-center" role="status">Đang tải thông tin xe...</p>;
+  if (vehicleError) return <p className="p-8 text-center text-sm text-rose-700" role="alert">Không tải được xe: {vehicleError}</p>;
   if (!vehicle || vehicle.status !== "ACTIVE") {
     return (
       <div className="mx-auto max-w-6xl px-4 py-14 text-center">
@@ -67,17 +124,8 @@ function VehicleDetail({ id, searchParams }: { id: number; searchParams: URLSear
   const activeImage =
     vehicle.images[activeImgIdx]?.imageUrl || vehicle.images[0]?.imageUrl;
 
-  const priceCalc = calculateBookingPrice({
-    vehicle,
-    pickupTime,
-    returnTime,
-    deliveryType,
-  });
-
-  const bookingError = getBookingError(vehicle, pickupTime, returnTime);
-
   function handleProceedBooking() {
-    if (!vehicle || bookingError) return;
+    if (!vehicle || bookingError || quoteError || !quote) return;
     const query = new URLSearchParams({
       vehicleId: String(vehicle.id),
       pickup: pickupTime,
@@ -140,9 +188,9 @@ function VehicleDetail({ id, searchParams }: { id: number; searchParams: URLSear
               </h1>
               <div className="flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-sm font-semibold text-amber-700">
                 <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
-                <span>{vehicle.ratingAvg.toFixed(1)}</span>
+                <span>{vehicle.ratingAvg?.toFixed(1) ?? "—"}</span>
                 <span className="font-normal text-slate-500">
-                  ({vehicle.tripCount} chuyến)
+                  ({vehicle.tripCount ?? "—"} chuyến)
                 </span>
               </div>
             </div>
@@ -267,6 +315,7 @@ function VehicleDetail({ id, searchParams }: { id: number; searchParams: URLSear
               <h3 className="text-sm font-semibold text-slate-900">
                 Đánh giá từ khách thuê ({reviews.length})
               </h3>
+              {reviewsError && <p role="alert" className="mt-2 text-sm text-rose-700">Không tải được đánh giá. {reviewsError}</p>}
               {reviews.length === 0 ? (
                 <p className="mt-2 text-sm text-slate-500">
                   Chưa có đánh giá nào cho xe này.
@@ -347,44 +396,44 @@ function VehicleDetail({ id, searchParams }: { id: number; searchParams: URLSear
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
                 >
                   <option value="SELF_PICKUP">Tự đến lấy xe (Miễn phí)</option>
-                  {canDeliver(vehicle) && <option value="DELIVERY">Giao xe tận nơi</option>}
+                  {DEMO_MODE && canDeliver(vehicle) && <option value="DELIVERY">Giao xe tận nơi</option>}
                 </select>
               </div>
             </div>
 
             <div className="mt-5 space-y-2 border-t border-slate-100 pt-4 text-sm">
-              <div className="flex justify-between">
-                <span className="text-slate-600">
-                  Đơn giá thuê ({priceCalc.days} ngày)
-                </span>
-                <span>{formatVND(priceCalc.rentalSubtotal)}</span>
-              </div>
-              {priceCalc.weekendSurcharge > 0 && <div className="flex justify-between">
-                <span className="text-slate-600">Phụ phí cuối tuần</span><span>{formatVND(priceCalc.weekendSurcharge)}</span>
-              </div>}
-              {priceCalc.deliveryFee > 0 && (
+              {quoteLoading && <p role="status" className="text-sm text-slate-500">Đang kiểm tra lịch và báo giá...</p>}
+              {quoteError && <p role="alert" className="text-sm text-rose-700">{quoteError}</p>}
+              {quote && <>
                 <div className="flex justify-between">
-                  <span className="text-slate-600">Phí giao xe ({DEMO_DELIVERY_KM} km mẫu)</span>
-                  <span>{formatVND(priceCalc.deliveryFee)}</span>
+                  <span className="text-slate-600">Đơn giá thuê ({quote.days} ngày)</span>
+                  <span>{formatVND(quote.rentalSubtotal)}</span>
                 </div>
-              )}
-              <div className="flex justify-between">
-                <span className="text-slate-600">Phí dịch vụ (5%)</span>
-                <span>{formatVND(priceCalc.platformFee)}</span>
-              </div>
-              <div className="flex justify-between border-t border-slate-100 pt-2 text-base font-bold">
-                <span>Tổng tạm tính</span>
-                <span className="text-emerald-600">
-                  {formatVND(priceCalc.totalAmount)}
-                </span>
-              </div>
+                {quote.weekendSurcharge > 0 && <div className="flex justify-between">
+                  <span className="text-slate-600">Phụ phí cuối tuần</span><span>{formatVND(quote.weekendSurcharge)}</span>
+                </div>}
+                {DEMO_MODE && quote.deliveryFee > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-600">Phí giao xe ({DEMO_DELIVERY_KM} km mẫu)</span>
+                    <span>{formatVND(quote.deliveryFee)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Phí dịch vụ</span>
+                  <span>{formatVND(quote.platformFee)}</span>
+                </div>
+                <div className="flex justify-between border-t border-slate-100 pt-2 text-base font-bold">
+                  <span>Tổng tạm tính</span>
+                  <span className="text-emerald-600">{formatVND(quote.totalAmount)}</span>
+                </div>
+              </>}
             </div>
 
             {bookingError && <p className="mt-4 text-sm text-rose-700" role="status">{bookingError}</p>}
             <button
               type="button"
               onClick={handleProceedBooking}
-              disabled={Boolean(bookingError)}
+              disabled={Boolean(bookingError || quoteError || quoteLoading || !quote)}
               className="mt-5 w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 disabled:opacity-50"
             >
               Tiếp tục đặt xe

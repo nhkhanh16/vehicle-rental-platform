@@ -44,7 +44,7 @@ export default function VehicleCard({ vehicle, period }: { vehicle: Vehicle; per
           </div>
           <span className="flex items-center gap-1 text-xs font-medium text-zinc-700">
             <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-            {vehicle.ratingAvg.toFixed(1)}
+            {vehicle.ratingAvg?.toFixed(1) ?? "—"}
           </span>
         </div>
 
@@ -55,7 +55,7 @@ export default function VehicleCard({ vehicle, period }: { vehicle: Vehicle; per
 
         <div className="mt-auto flex items-baseline justify-between pt-3">
           <span className="text-xs text-zinc-400">
-            {vehicle.tripCount} chuyến
+            {vehicle.tripCount ?? "—"} chuyến
           </span>
           <span className="text-base font-bold text-zinc-900">
             {formatVND(vehicle.pricing.baseDailyPrice)}

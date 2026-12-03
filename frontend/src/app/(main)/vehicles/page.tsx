@@ -1,13 +1,14 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { RotateCcw, Search, SlidersHorizontal } from "lucide-react";
 import VehicleCard from "@/components/vehicles/VehicleCard";
-import { searchActiveVehicles } from "@/services/vehicleService";
+import { filterAvailableVehicles, searchActiveVehicles } from "@/services/vehicleService";
 import { getBookingError } from "@/services/bookingService";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { rentalPeriodError } from "@/utils/rentalTime";
+import type { Vehicle } from "@/types/rental";
 import {
   BODY_TYPES,
   BodyType,
@@ -37,11 +38,33 @@ function VehicleSearch({ searchParams }: { searchParams: URLSearchParams }) {
   const [transmission, setTransmission] = useState<TransmissionType | "">("");
   const [fuelType, setFuelType] = useState<FuelType | "">("");
   const [minSeats, setMinSeats] = useState<number>(0);
+  const requestKey = JSON.stringify([city, query, bodyType, transmission, fuelType, minSeats, pickup, dropoff]);
+  const [vehicleResult, setVehicleResult] = useState<{ key: string; vehicles: Vehicle[]; error?: string }>();
 
   const periodError = pickup || dropoff ? rentalPeriodError(pickup, dropoff) : null;
-  const vehicles = hydrated && !periodError ? searchActiveVehicles({
-    city, query, bodyType, transmission, fuelType, minSeats,
-  }).filter((vehicle) => !pickup || !getBookingError(vehicle, pickup, dropoff)) : [];
+
+  useEffect(() => {
+    if (!hydrated || periodError) return;
+    const controller = new AbortController();
+    searchActiveVehicles({ city, query, bodyType, transmission, fuelType, minSeats }, controller.signal)
+      .then(async (result) => {
+        const available = pickup
+          ? await filterAvailableVehicles(result, pickup, dropoff, controller.signal)
+          : result;
+        const vehicles = available.filter((vehicle) => !pickup || !getBookingError(vehicle, pickup, dropoff));
+        if (!controller.signal.aborted) setVehicleResult({ key: requestKey, vehicles });
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setVehicleResult({ key: requestKey, vehicles: [], error: error instanceof Error ? error.message : "Không tải được xe." });
+        }
+      });
+    return () => controller.abort();
+  }, [hydrated, periodError, city, query, bodyType, transmission, fuelType, minSeats, pickup, dropoff, requestKey]);
+
+  const loading = !hydrated || (!periodError && vehicleResult?.key !== requestKey);
+  const loadError = vehicleResult?.key === requestKey ? vehicleResult.error : "";
+  const vehicles = periodError || vehicleResult?.key !== requestKey ? [] : vehicleResult.vehicles;
 
   function resetFilters() {
     setPickup("");
@@ -62,7 +85,7 @@ function VehicleSearch({ searchParams }: { searchParams: URLSearchParams }) {
         </h1>
         {periodError && <p className="mt-1 text-sm text-rose-700" role="status">{periodError}</p>}
         <p className="mt-1 text-sm text-slate-500">
-          Hiện có <span className="font-semibold text-slate-900">{vehicles.length}</span>{" "}
+          Hiện có <span className="font-semibold text-slate-900">{loading ? "…" : vehicles.length}</span>{" "}
           xe phù hợp sẵn sàng phục vụ
         </p>
       </div>
@@ -203,7 +226,11 @@ function VehicleSearch({ searchParams }: { searchParams: URLSearchParams }) {
         </aside>
 
         <div className="lg:col-span-3">
-          {vehicles.length === 0 ? (
+          {loadError ? (
+            <p role="alert" className="rounded-2xl border border-rose-200 bg-white p-8 text-center text-sm text-rose-700">Không tải được xe: {loadError}</p>
+          ) : loading ? (
+            <p role="status" className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Đang tải xe phù hợp...</p>
+          ) : vehicles.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
               <p className="text-sm text-slate-500">
                 Không có xe nào khớp với bộ lọc hiện tại.

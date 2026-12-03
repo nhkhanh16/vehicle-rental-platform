@@ -13,7 +13,9 @@ export async function apiRequest<T>(
   options?: RequestInit
 ): Promise<T> {
   const headers = new Headers(options?.headers);
-  if (options?.body != null && !headers.has("Content-Type")) {
+  const isFormData = typeof FormData !== "undefined" && options?.body instanceof FormData;
+  if (isFormData) headers.delete("Content-Type");
+  if (options?.body != null && !isFormData && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {

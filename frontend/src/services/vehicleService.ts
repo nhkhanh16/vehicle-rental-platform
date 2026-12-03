@@ -1,6 +1,8 @@
 import { SEED_VEHICLES } from "@/data/seed";
 import type { BodyType, FuelType, TransmissionType } from "@/types/catalog";
-import type { User, Vehicle } from "@/types/rental";
+import type { User, Vehicle, VehicleAvailabilityBlock, VehicleImage, VehiclePricingRule } from "@/types/rental";
+import { rentalPeriodError } from "@/utils/rentalTime";
+import { ApiError, apiRequest } from "./apiClient";
 import { DEMO_MODE } from "./demoMode";
 import { loadFromStorage, saveToStorage, withMockStorageLock } from "./storage";
 
@@ -16,32 +18,145 @@ export interface VehicleFilter {
   minSeats?: number;
 }
 
-const sampleVehicles = DEMO_MODE ? SEED_VEHICLES : SEED_VEHICLES
-  .filter((vehicle) => vehicle.status === "ACTIVE").map((vehicle) => ({ ...vehicle, hostId: -1 }));
+interface VehicleApiDto {
+  id: number;
+  hostId: number;
+  hostName: string;
+  hostReputation: number;
+  modelId: number;
+  brandName: string;
+  modelName: string;
+  bodyType: BodyType;
+  seats: number;
+  transmission: TransmissionType;
+  fuelType: FuelType;
+  licensePlate?: string | null;
+  manufactureYear: number;
+  color: string;
+  description: string;
+  lat?: number | null;
+  lng?: number | null;
+  addressText?: string | null;
+  district: string;
+  city: string;
+  currentOdo: number;
+  status: Vehicle["status"];
+  rejectionReason?: string | null;
+  images?: VehicleImage[] | null;
+  features?: { id: number; name: string }[] | null;
+  pricing?: VehiclePricingRule | null;
+}
+
+interface VehicleBlockApiDto {
+  id: number;
+  startTime: string;
+  endTime: string;
+  reason: string;
+}
+
+function mapVehicle(dto: VehicleApiDto): Vehicle {
+  if (!dto.pricing) throw new Error("Phản hồi xe không có bảng giá hợp lệ.");
+  return {
+    id: dto.id,
+    hostId: dto.hostId,
+    hostName: dto.hostName,
+    hostReputation: dto.hostReputation,
+    modelId: dto.modelId,
+    brandName: dto.brandName,
+    modelName: dto.modelName,
+    bodyType: dto.bodyType,
+    seats: dto.seats,
+    transmission: dto.transmission,
+    fuelType: dto.fuelType,
+    licensePlate: dto.licensePlate ?? undefined,
+    manufactureYear: dto.manufactureYear,
+    color: dto.color,
+    description: dto.description,
+    lat: dto.lat ?? undefined,
+    lng: dto.lng ?? undefined,
+    addressText: dto.addressText ?? undefined,
+    district: dto.district,
+    city: dto.city,
+    currentOdo: dto.currentOdo,
+    status: dto.status,
+    rejectionReason: dto.rejectionReason ?? undefined,
+    images: dto.images ?? [],
+    featureNames: (dto.features ?? []).map((feature) => feature.name),
+    pricing: dto.pricing,
+  };
+}
+
+const sampleVehicles = DEMO_MODE ? SEED_VEHICLES : [];
 
 export function getAllVehicles(): Vehicle[] {
-  return loadFromStorage(VEHICLES_KEY, sampleVehicles);
+  return DEMO_MODE ? loadFromStorage(VEHICLES_KEY, sampleVehicles) : [];
 }
 
 function normalizeSearch(value: string) {
   return value.trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/đ/g, "d");
 }
 
-export function searchActiveVehicles(filter: VehicleFilter): Vehicle[] {
-  const query = normalizeSearch(filter.query ?? "");
-  return getAllVehicles().filter((vehicle) =>
-    vehicle.status === "ACTIVE" &&
-    (!filter.city || vehicle.city === filter.city) &&
-    normalizeSearch(`${vehicle.brandName} ${vehicle.modelName} ${vehicle.district} ${vehicle.city}`).includes(query) &&
-    (!filter.bodyType || vehicle.bodyType === filter.bodyType) &&
-    (!filter.transmission || vehicle.transmission === filter.transmission) &&
-    (!filter.fuelType || vehicle.fuelType === filter.fuelType) &&
-    (!filter.minSeats || vehicle.seats >= filter.minSeats)
-  );
+export async function searchActiveVehicles(filter: VehicleFilter, signal?: AbortSignal): Promise<Vehicle[]> {
+  if (DEMO_MODE) {
+    const query = normalizeSearch(filter.query ?? "");
+    return getAllVehicles().filter((vehicle) =>
+      vehicle.status === "ACTIVE" &&
+      (!filter.city || vehicle.city === filter.city) &&
+      normalizeSearch(`${vehicle.brandName} ${vehicle.modelName} ${vehicle.district} ${vehicle.city}`).includes(query) &&
+      (!filter.bodyType || vehicle.bodyType === filter.bodyType) &&
+      (!filter.transmission || vehicle.transmission === filter.transmission) &&
+      (!filter.fuelType || vehicle.fuelType === filter.fuelType) &&
+      (!filter.minSeats || vehicle.seats >= filter.minSeats)
+    );
+  }
+
+  const params = new URLSearchParams();
+  if (filter.city) params.set("city", filter.city);
+  if (filter.query?.trim()) params.set("query", filter.query.trim());
+  if (filter.bodyType) params.set("bodyType", filter.bodyType);
+  if (filter.transmission) params.set("transmission", filter.transmission);
+  if (filter.fuelType) params.set("fuelType", filter.fuelType);
+  if (filter.minSeats) params.set("minSeats", String(filter.minSeats));
+  const suffix = params.size ? `?${params.toString()}` : "";
+  const vehicles = await apiRequest<VehicleApiDto[]>(`/vehicles${suffix}`, { signal });
+  return vehicles.map(mapVehicle);
 }
 
-export function getVehicleById(id: number): Vehicle | undefined {
-  return getAllVehicles().find((vehicle) => vehicle.id === id);
+export async function getVehicleById(id: number, signal?: AbortSignal): Promise<Vehicle | undefined> {
+  if (DEMO_MODE) return getAllVehicles().find((vehicle) => vehicle.id === id);
+  try {
+    return mapVehicle(await apiRequest<VehicleApiDto>(`/vehicles/${id}`, { signal }));
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return undefined;
+    throw error;
+  }
+}
+
+export async function filterAvailableVehicles(
+  vehicles: Vehicle[],
+  pickupTime: string,
+  returnTime: string,
+  signal?: AbortSignal,
+): Promise<Vehicle[]> {
+  if (DEMO_MODE) return vehicles;
+  const params = new URLSearchParams({ pickupTime, returnTime });
+  const availability = await Promise.all(vehicles.map((vehicle) =>
+    apiRequest<{ available: boolean }>(`/vehicles/${vehicle.id}/availability?${params.toString()}`, { signal })));
+  return vehicles.filter((_, index) => availability[index].available);
+}
+
+export async function getHostVehicles(user: User, signal?: AbortSignal): Promise<Vehicle[]> {
+  if (DEMO_MODE) return getAllVehicles().filter((vehicle) => vehicle.hostId === user.id);
+  const vehicles = await apiRequest<VehicleApiDto[]>("/host/vehicles", { signal });
+  return vehicles.map(mapVehicle);
+}
+
+export async function getAdminVehicles(status?: Vehicle["status"], signal?: AbortSignal): Promise<Vehicle[]> {
+  if (DEMO_MODE) return getAllVehicles().filter((vehicle) =>
+    vehicle.hostId > 0 && (!status || vehicle.status === status));
+  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  const vehicles = await apiRequest<VehicleApiDto[]>(`/admin/vehicles${query}`, { signal });
+  return vehicles.map(mapVehicle);
 }
 
 function ownedVehicle(user: User, id: number, vehicles: Vehicle[]) {
@@ -54,12 +169,16 @@ function ownedVehicle(user: User, id: number, vehicles: Vehicle[]) {
 
 type VehicleForm = Pick<Vehicle, "modelId" | "brandName" | "modelName" | "bodyType" | "seats" |
   "transmission" | "fuelType" | "licensePlate" | "manufactureYear" | "color" | "description" |
-  "addressText" | "district" | "city" | "currentOdo" | "images" | "featureNames" | "pricing">;
+  "addressText" | "district" | "city" | "currentOdo" | "images" | "featureNames" | "pricing" | "lat" | "lng"> & {
+    featureIds?: number[];
+  };
 
 export async function submitHostVehicle(user: User, payload: VehicleForm, id?: number): Promise<Vehicle> {
   if (user.role !== "HOST" || user.status !== "ACTIVE") throw new Error("Chỉ tài khoản chủ xe được đăng xe.");
-  const plate = payload.licensePlate.toUpperCase().replace(/[\s.-]/g, "");
-  if (!/^\d{2}[A-Z]{1,2}\d{4,6}$/.test(plate) || !payload.addressText.trim() ||
+  const plate = (payload.licensePlate ?? "").toUpperCase().replace(/[\s.-]/g, "");
+  const licensePlate = payload.licensePlate?.trim();
+  const address = payload.addressText?.trim() ?? "";
+  if (!/^\d{2}[A-Z]{1,2}\d{4,6}$/.test(plate) || !licensePlate || !address ||
     !payload.district.trim() || !CITIES.includes(payload.city) || !payload.color.trim() ||
     !Number.isInteger(payload.manufactureYear) || payload.manufactureYear < 1990 ||
     payload.manufactureYear > new Date().getFullYear() || !Number.isInteger(payload.currentOdo) ||
@@ -68,18 +187,53 @@ export async function submitHostVehicle(user: User, payload: VehicleForm, id?: n
     throw new Error("Vui lòng kiểm tra biển số, thông tin, giá thuê và ảnh xe.");
   }
 
+  if (!DEMO_MODE) {
+    const lat = payload.lat;
+    const lng = payload.lng;
+    if (typeof lat !== "number" || typeof lng !== "number" ||
+      !Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      throw new Error("Vui lòng nhập tọa độ nhận xe hợp lệ.");
+    }
+    if (payload.images.some((image) => image.imageUrl.length > 500 || !/^https?:\/\//i.test(image.imageUrl))) {
+      throw new Error("Ảnh xe cần là URL HTTP(S) không quá 500 ký tự.");
+    }
+    const request = {
+      modelId: payload.modelId,
+      licensePlate,
+      manufactureYear: payload.manufactureYear,
+      color: payload.color.trim(),
+      description: payload.description.trim(),
+      lat,
+      lng,
+      addressText: address,
+      district: payload.district.trim(),
+      city: payload.city,
+      currentOdo: payload.currentOdo,
+      featureIds: payload.featureIds ?? [],
+      images: payload.images.map(({ imageUrl, imageCategory, isPrimary, sortOrder }) =>
+        ({ imageUrl, imageCategory, isPrimary, sortOrder })),
+      pricing: payload.pricing,
+    };
+    const path = id === undefined ? "/host/vehicles" : `/host/vehicles/${id}`;
+    const saved = await apiRequest<VehicleApiDto>(path, {
+      method: id === undefined ? "POST" : "PUT",
+      body: JSON.stringify(request),
+    });
+    return mapVehicle(saved);
+  }
+
   return withMockStorageLock(() => {
     const vehicles = getAllVehicles();
     const previous = id === undefined ? undefined : ownedVehicle(user, id, vehicles);
     if (previous && previous.status !== "REJECTED") throw new Error("Chỉ hồ sơ bị từ chối mới có thể chỉnh sửa và gửi lại.");
-    if (vehicles.some((vehicle) => vehicle.id !== id && vehicle.licensePlate.toUpperCase().replace(/[\s.-]/g, "") === plate)) {
+    if (vehicles.some((vehicle) => vehicle.id !== id && vehicle.licensePlate?.toUpperCase().replace(/[\s.-]/g, "") === plate)) {
       throw new Error("Biển số xe đã được đăng ký.");
     }
     const vehicle: Vehicle = {
       ...payload, id: previous?.id ?? vehicles.reduce((next, entry) => Math.max(next, entry.id + 1), Date.now()),
       hostId: user.id, hostName: user.fullName, hostReputation: user.reputationScore,
-      licensePlate: payload.licensePlate.trim().toUpperCase(), city: payload.city,
-      addressText: payload.addressText.trim(), district: payload.district.trim(),
+      licensePlate: licensePlate.toUpperCase(), city: payload.city,
+      addressText: address, district: payload.district.trim(),
       color: payload.color.trim(), description: payload.description.trim(),
       status: "PENDING", ratingAvg: 0, tripCount: 0,
     };
@@ -91,6 +245,12 @@ export async function submitHostVehicle(user: User, payload: VehicleForm, id?: n
 export async function reviewVehicle(user: User, id: number, status: "ACTIVE" | "REJECTED", reason?: string) {
   if (!["ADMIN", "STAFF"].includes(user.role) || user.status !== "ACTIVE") throw new Error("Bạn không có quyền duyệt xe.");
   if (status === "REJECTED" && !reason?.trim()) throw new Error("Vui lòng nhập lý do từ chối.");
+  if (!DEMO_MODE) {
+    return apiRequest<VehicleApiDto>(`/admin/vehicles/${id}/review`, {
+      method: "PATCH",
+      body: JSON.stringify({ status, rejectionReason: reason?.trim() }),
+    }).then(mapVehicle);
+  }
   return withMockStorageLock(() => {
     const vehicles = getAllVehicles();
     if (!vehicles.some((entry) => entry.id === id && entry.status === "PENDING")) throw new Error("Xe không còn chờ duyệt.");
@@ -100,6 +260,12 @@ export async function reviewVehicle(user: User, id: number, status: "ACTIVE" | "
 }
 
 export async function updateHostVehicleStatus(user: User, id: number, status: "ACTIVE" | "MAINTENANCE" | "INACTIVE") {
+  if (!DEMO_MODE) {
+    return apiRequest<VehicleApiDto>(`/host/vehicles/${id}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }).then(mapVehicle);
+  }
   const { isVehicleReserved } = await import("./bookingService");
   return withMockStorageLock(() => {
     const vehicles = getAllVehicles();
@@ -113,13 +279,30 @@ export async function updateHostVehicleStatus(user: User, id: number, status: "A
   });
 }
 
+export async function getAvailabilityBlocks(user: User, id: number, signal?: AbortSignal): Promise<VehicleAvailabilityBlock[]> {
+  if (DEMO_MODE) return ownedVehicle(user, id, getAllVehicles()).availabilityBlocks ?? [];
+  const blocks = await apiRequest<VehicleBlockApiDto[]>(`/host/vehicles/${id}/availability-blocks`, { signal });
+  return blocks
+    .filter((block) => block.reason === "HOST_MANUAL" || block.reason === "MAINTENANCE")
+    .map((block) => ({ id: block.id, start: block.startTime, end: block.endTime, reason: block.reason }));
+}
+
 export async function addAvailabilityBlock(user: User, id: number, start: string, end: string) {
+  const error = rentalPeriodError(start, end);
+  if (error) throw new Error(error);
+  if (!DEMO_MODE) {
+    await apiRequest<VehicleBlockApiDto>(`/host/vehicles/${id}/availability-blocks`, {
+      method: "POST",
+      body: JSON.stringify({ startTime: start, endTime: end, reason: "HOST_MANUAL" }),
+    });
+    return;
+  }
   const { getBookingError } = await import("./bookingService");
   return withMockStorageLock(() => {
     const vehicles = getAllVehicles();
     const vehicle = ownedVehicle(user, id, vehicles);
-    const error = getBookingError(vehicle, start, end);
-    if (error) throw new Error(error);
+    const bookingError = getBookingError(vehicle, start, end);
+    if (bookingError) throw new Error(bookingError);
     const blocks = vehicle.availabilityBlocks ?? [];
     const block = { id: blocks.reduce((next, entry) => Math.max(next, entry.id + 1), Date.now()), start, end };
     saveToStorage(VEHICLES_KEY, vehicles.map((entry) => entry.id === id ? { ...entry, availabilityBlocks: [...blocks, block] } : entry));
@@ -127,6 +310,10 @@ export async function addAvailabilityBlock(user: User, id: number, start: string
 }
 
 export async function removeAvailabilityBlock(user: User, id: number, blockId: number) {
+  if (!DEMO_MODE) {
+    await apiRequest<void>(`/host/vehicles/${id}/availability-blocks/${blockId}`, { method: "DELETE" });
+    return;
+  }
   return withMockStorageLock(() => {
     const vehicles = getAllVehicles();
     const vehicle = ownedVehicle(user, id, vehicles);
