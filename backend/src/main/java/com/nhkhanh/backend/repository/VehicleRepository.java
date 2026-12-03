@@ -19,6 +19,8 @@ public interface VehicleRepository extends JpaRepository<Vehicle, Long>, JpaSpec
 
     List<Vehicle> findAllByHostIdOrderByCreatedAtDesc(Long hostId);
 
+    Optional<Vehicle> findByIdAndHostId(Long id, Long hostId);
+
     @Query(value = "select id from vehicles where id = :id for update", nativeQuery = true)
     Optional<Long> lockForBooking(@Param("id") Long id);
 }

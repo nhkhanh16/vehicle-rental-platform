@@ -1,5 +1,6 @@
 package com.nhkhanh.backend.service;
 
+import com.nhkhanh.backend.dto.PublicVehicleResponse;
 import com.nhkhanh.backend.dto.VehicleImageRequest;
 import com.nhkhanh.backend.dto.VehiclePricingRequest;
 import com.nhkhanh.backend.dto.VehicleRequest;
@@ -17,6 +18,7 @@ import com.nhkhanh.backend.entity.Vehicle;
 import com.nhkhanh.backend.entity.VehicleImage;
 import com.nhkhanh.backend.entity.VehiclePricingRule;
 import com.nhkhanh.backend.entity.VehicleStatus;
+import com.nhkhanh.backend.exception.BookingConflictException;
 import com.nhkhanh.backend.exception.DuplicateResourceException;
 import com.nhkhanh.backend.exception.ResourceNotFoundException;
 import com.nhkhanh.backend.repository.CarModelRepository;
@@ -45,9 +47,10 @@ public class VehicleService {
     private final VehicleRepository vehicleRepository;
     private final CarModelRepository carModelRepository;
     private final FeatureRepository featureRepository;
+    private final BookingService bookingService;
 
     @Transactional(readOnly = true)
-    public List<VehicleResponse> searchActiveVehicles(
+    public List<PublicVehicleResponse> searchActiveVehicles(
             String city,
             String district,
             String query,
@@ -86,7 +89,6 @@ public class VehicleService {
                 predicates.add(cb.or(
                         cb.like(cb.lower(modelJoin.get("brandName")), pattern),
                         cb.like(cb.lower(modelJoin.get("modelName")), pattern),
-                        cb.like(cb.lower(root.get("licensePlate")), pattern),
                         cb.like(cb.lower(root.get("district")), pattern),
                         cb.like(cb.lower(root.get("city")), pattern)
                 ));
@@ -101,22 +103,22 @@ public class VehicleService {
 
         return vehicleRepository.findAll(spec, Sort.by(Sort.Direction.DESC, "createdAt"))
                 .stream()
-                .map(VehicleResponse::fromEntity)
+                .map(PublicVehicleResponse::fromEntity)
                 .toList();
     }
 
     @Transactional(readOnly = true)
-    public VehicleResponse getVehicleDetail(Long id, User currentUser) {
+    public PublicVehicleResponse getVehicleDetail(Long id, User currentUser) {
         Vehicle vehicle = findVehicleOrThrow(id);
         boolean isPrivileged = currentUser != null && (
                 vehicle.getHost().getId().equals(currentUser.getId())
-                        || currentUser.getRole() == UserRole.ADMIN
-                        || currentUser.getRole() == UserRole.STAFF
+                        || currentUser.hasRole(UserRole.ADMIN)
+                        || currentUser.hasRole(UserRole.STAFF)
         );
         if (vehicle.getStatus() != VehicleStatus.ACTIVE && !isPrivileged) {
             throw new ResourceNotFoundException("Vehicle not found with id: " + id);
         }
-        return VehicleResponse.fromEntity(vehicle);
+        return PublicVehicleResponse.fromEntity(vehicle);
     }
 
     @Transactional(readOnly = true)
@@ -125,6 +127,18 @@ public class VehicleService {
                 .stream()
                 .map(VehicleResponse::fromEntity)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public VehicleResponse getHostVehicle(Long id, User host) {
+        Vehicle vehicle = vehicleRepository.findByIdAndHostId(id, host.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Vehicle not found with id: " + id));
+        return VehicleResponse.fromEntity(vehicle);
+    }
+
+    @Transactional(readOnly = true)
+    public VehicleResponse getVehicleForReview(Long id) {
+        return VehicleResponse.fromEntity(findVehicleOrThrow(id));
     }
 
     @Transactional
@@ -154,6 +168,7 @@ public class VehicleService {
 
     @Transactional
     public VehicleResponse updateVehicle(User host, Long id, VehicleRequest request) {
+        lockVehicle(id);
         Vehicle vehicle = findVehicleOrThrow(id);
         assertOwner(host, vehicle);
 
@@ -187,6 +202,7 @@ public class VehicleService {
 
     @Transactional
     public VehicleResponse updateHostVehicleStatus(User host, Long id, VehicleStatusUpdateRequest request) {
+        lockVehicle(id);
         Vehicle vehicle = findVehicleOrThrow(id);
         assertOwner(host, vehicle);
 
@@ -198,6 +214,10 @@ public class VehicleService {
         }
         if (vehicle.getStatus() == VehicleStatus.PENDING || vehicle.getStatus() == VehicleStatus.REJECTED) {
             throw new IllegalArgumentException("Vehicle must be approved by an administrator before changing availability status");
+        }
+
+        if (targetStatus != VehicleStatus.ACTIVE && targetStatus != vehicle.getStatus()) {
+            requireNoUnfinishedReservations(id);
         }
 
         vehicle.setStatus(targetStatus);
@@ -217,6 +237,7 @@ public class VehicleService {
 
     @Transactional
     public VehicleResponse reviewVehicle(User reviewer, Long id, VehicleReviewRequest request) {
+        lockVehicle(id);
         Vehicle vehicle = findVehicleOrThrow(id);
         VehicleStatus targetStatus = request.getStatus();
         if (targetStatus != VehicleStatus.ACTIVE && targetStatus != VehicleStatus.REJECTED) {
@@ -227,6 +248,7 @@ public class VehicleService {
             if (request.getRejectionReason() == null || request.getRejectionReason().isBlank()) {
                 throw new IllegalArgumentException("Rejection reason is required when rejecting a vehicle");
             }
+            if (vehicle.getStatus() != VehicleStatus.REJECTED) requireNoUnfinishedReservations(id);
             vehicle.setRejectionReason(request.getRejectionReason().trim());
         } else {
             vehicle.setRejectionReason(null);
@@ -240,6 +262,17 @@ public class VehicleService {
     private Vehicle findVehicleOrThrow(Long id) {
         return vehicleRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Vehicle not found with id: " + id));
+    }
+
+    private void lockVehicle(Long id) {
+        vehicleRepository.lockForBooking(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Vehicle not found with id: " + id));
+    }
+
+    private void requireNoUnfinishedReservations(Long id) {
+        if (bookingService.hasUnfinishedReservations(id, BookingService.now())) {
+            throw new BookingConflictException("The vehicle has unexpired holds or unfinished reservations");
+        }
     }
 
     private CarModel findCarModelOrThrow(Long modelId) {

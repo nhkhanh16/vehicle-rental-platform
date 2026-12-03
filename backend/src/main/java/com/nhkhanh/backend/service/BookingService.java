@@ -7,6 +7,7 @@ import com.nhkhanh.backend.entity.AvailabilityBlockReason;
 import com.nhkhanh.backend.entity.Booking;
 import com.nhkhanh.backend.entity.BookingStatus;
 import com.nhkhanh.backend.entity.DeliveryType;
+import com.nhkhanh.backend.entity.PaymentTransaction;
 import com.nhkhanh.backend.entity.User;
 import com.nhkhanh.backend.entity.Vehicle;
 import com.nhkhanh.backend.entity.VehicleAvailabilityBlock;
@@ -15,6 +16,7 @@ import com.nhkhanh.backend.entity.VehicleStatus;
 import com.nhkhanh.backend.exception.BookingConflictException;
 import com.nhkhanh.backend.exception.ResourceNotFoundException;
 import com.nhkhanh.backend.repository.BookingRepository;
+import com.nhkhanh.backend.repository.PaymentTransactionRepository;
 import com.nhkhanh.backend.repository.VehicleAvailabilityBlockRepository;
 import com.nhkhanh.backend.repository.VehicleRepository;
 import lombok.RequiredArgsConstructor;
@@ -45,17 +47,21 @@ public class BookingService {
     private static final Set<BookingStatus> BLOCKING_BOOKING_STATUSES = Set.of(
             BookingStatus.CONFIRMED, BookingStatus.IN_PROGRESS, BookingStatus.DISPUTED
     );
+    private static final Set<BookingStatus> HOST_VISIBLE_STATUSES = Set.of(
+            BookingStatus.CONFIRMED, BookingStatus.IN_PROGRESS, BookingStatus.COMPLETED, BookingStatus.DISPUTED
+    );
 
     private final VehicleRepository vehicles;
     private final BookingRepository bookings;
     private final VehicleAvailabilityBlockRepository blocks;
+    private final PaymentTransactionRepository payments;
 
     @Transactional(readOnly = true)
     public boolean isAvailable(Long vehicleId, LocalDateTime pickupTime, LocalDateTime returnTime) {
         LocalDateTime now = now();
         RentalPeriod period = validatePeriod(pickupTime, returnTime, now);
         Vehicle vehicle = findActiveVehicle(vehicleId);
-        return vehicle.getPricingRule() != null && !isBlocked(vehicleId, period, now);
+        return vehicle.getPricingRule() != null && !isBlocked(vehicleId, period.pickupTime(), period.returnTime(), now);
     }
 
     @Transactional(readOnly = true)
@@ -75,6 +81,9 @@ public class BookingService {
         LocalDateTime now = now();
         RentalPeriod period = validateRequest(request, now);
         Vehicle vehicle = findActiveVehicle(request.vehicleId());
+        if (vehicle.getHost().getId().equals(renter.getId())) {
+            throw new BookingConflictException("A host cannot rent their own vehicle");
+        }
         requireAvailable(vehicle.getId(), period, now);
         BookingPrice price = calculatePrice(vehicle, period);
 
@@ -126,6 +135,20 @@ public class BookingService {
         return response(booking, hold, now());
     }
 
+    @Transactional(readOnly = true)
+    public List<BookingResponse> listForHost(Long hostId) {
+        LocalDateTime now = now();
+        return bookings.findAllByVehicleHostIdAndStatusInOrderByCreatedAtDescIdDesc(hostId, HOST_VISIBLE_STATUSES)
+                .stream().map(booking -> response(booking, null, now)).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public BookingResponse getForHost(Long hostId, Long bookingId) {
+        Booking booking = bookings.findByIdAndVehicleHostIdAndStatusIn(bookingId, hostId, HOST_VISIBLE_STATUSES)
+                .orElseThrow(() -> bookingNotFound(bookingId));
+        return response(booking, null, now());
+    }
+
     @Transactional
     public BookingResponse cancelMine(Long renterId, Long bookingId) {
         Booking booking = bookings.findOwnedForUpdate(bookingId, renterId)
@@ -138,6 +161,8 @@ public class BookingService {
 
         booking.cancel(now);
         blocks.deleteByBookingIdAndBlockReason(bookingId, AvailabilityBlockReason.BOOKING_HOLD);
+        payments.findByBookingIdAndGatewayAndStatus(bookingId, PaymentTransaction.Gateway.MOCK, PaymentTransaction.Status.PENDING)
+                .ifPresent(PaymentTransaction::fail);
         return response(booking, null, now);
     }
 
@@ -153,16 +178,22 @@ public class BookingService {
     }
 
     private void requireAvailable(Long vehicleId, RentalPeriod period, LocalDateTime now) {
-        if (isBlocked(vehicleId, period, now)) {
+        if (isBlocked(vehicleId, period.pickupTime(), period.returnTime(), now)) {
             throw new BookingConflictException("The vehicle is unavailable for the selected rental period");
         }
     }
 
-    private boolean isBlocked(Long vehicleId, RentalPeriod period, LocalDateTime now) {
-        return blocks.hasActiveOverlap(vehicleId, period.pickupTime(), period.returnTime(), now)
+    boolean isBlocked(Long vehicleId, LocalDateTime start, LocalDateTime end, LocalDateTime now) {
+        return blocks.hasActiveOverlap(vehicleId, start, end, now)
                 || bookings.existsByVehicleIdAndStatusInAndPickupTimeLessThanAndReturnTimeGreaterThan(
-                        vehicleId, BLOCKING_BOOKING_STATUSES, period.returnTime(), period.pickupTime()
+                        vehicleId, BLOCKING_BOOKING_STATUSES, end, start
                 );
+    }
+
+    boolean hasUnfinishedReservations(Long vehicleId, LocalDateTime now) {
+        return blocks.hasUnexpiredBookingHold(vehicleId, now)
+                || bookings.existsByVehicleIdAndStatusInAndReturnTimeGreaterThan(vehicleId, BLOCKING_BOOKING_STATUSES, now)
+                || bookings.existsByVehicleIdAndStatus(vehicleId, BookingStatus.IN_PROGRESS);
     }
 
     private RentalPeriod validateRequest(BookingRequest request, LocalDateTime now) {
@@ -206,7 +237,7 @@ public class BookingService {
         return value.setScale(2, RoundingMode.HALF_UP);
     }
 
-    private LocalDateTime now() {
+    static LocalDateTime now() {
         return LocalDateTime.now(BOOKING_ZONE).truncatedTo(ChronoUnit.MICROS);
     }
 

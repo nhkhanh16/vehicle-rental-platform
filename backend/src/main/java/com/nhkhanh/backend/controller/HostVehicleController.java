@@ -1,10 +1,13 @@
 package com.nhkhanh.backend.controller;
 
 import com.nhkhanh.backend.config.OpenApiConfig;
+import com.nhkhanh.backend.dto.VehicleBlockRequest;
+import com.nhkhanh.backend.dto.VehicleBlockResponse;
 import com.nhkhanh.backend.dto.VehicleRequest;
 import com.nhkhanh.backend.dto.VehicleResponse;
 import com.nhkhanh.backend.dto.VehicleStatusUpdateRequest;
 import com.nhkhanh.backend.security.UserPrincipal;
+import com.nhkhanh.backend.service.VehicleScheduleService;
 import com.nhkhanh.backend.service.VehicleService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -26,11 +29,18 @@ import java.util.List;
 public class HostVehicleController {
 
     private final VehicleService vehicleService;
+    private final VehicleScheduleService schedules;
 
     @GetMapping
     @Operation(summary = "Lấy danh sách xe thuộc chủ xe đang đăng nhập")
     public ResponseEntity<List<VehicleResponse>> getMyVehicles(@AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.ok(vehicleService.getHostVehicles(principal.user()));
+    }
+
+    @GetMapping("/{id}")
+    @Operation(summary = "Xem đầy đủ thông tin xe mình")
+    public VehicleResponse getMyVehicle(@AuthenticationPrincipal UserPrincipal principal, @PathVariable Long id) {
+        return vehicleService.getHostVehicle(id, principal.user());
     }
 
     @PostMapping
@@ -61,5 +71,23 @@ public class HostVehicleController {
             @Valid @RequestBody VehicleStatusUpdateRequest request
     ) {
         return ResponseEntity.ok(vehicleService.updateHostVehicleStatus(principal.user(), id, request));
+    }
+
+    @GetMapping("/{id}/availability-blocks")
+    public List<VehicleBlockResponse> listBlocks(@AuthenticationPrincipal UserPrincipal principal, @PathVariable Long id) {
+        return schedules.list(principal.user().getId(), id);
+    }
+
+    @PostMapping("/{id}/availability-blocks")
+    @ResponseStatus(HttpStatus.CREATED)
+    public VehicleBlockResponse createBlock(@AuthenticationPrincipal UserPrincipal principal, @PathVariable Long id,
+                                            @Valid @RequestBody VehicleBlockRequest request) {
+        return schedules.create(principal.user().getId(), id, request);
+    }
+
+    @DeleteMapping("/{id}/availability-blocks/{blockId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteBlock(@AuthenticationPrincipal UserPrincipal principal, @PathVariable Long id, @PathVariable Long blockId) {
+        schedules.delete(principal.user().getId(), id, blockId);
     }
 }

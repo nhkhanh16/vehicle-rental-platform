@@ -49,7 +49,18 @@ Mở [giao diện GoRide](http://localhost:3000) hoặc [khu quản trị](http:
 
 Mở [Swagger](http://localhost:8080/swagger-ui/index.html) hoặc kiểm tra [trạng thái backend](http://localhost:8080/api/v1/health).
 
-Trong Swagger, gọi `POST /api/v1/auth/login` với `admin@goride.test` và mật khẩu `DEMO_SEED_PASSWORD` trong `backend/.env`. Các tài khoản mẫu khác là `staff@goride.test`, `host@goride.test` và `renter@goride.test`. Màn hình đăng nhập Next.js hiện dùng dữ liệu demo của trình duyệt.
+Tài khoản mẫu đăng nhập bằng số điện thoại và mật khẩu `DEMO_SEED_PASSWORD` đã dùng khi chạy Flyway lần đầu. Khách thuê `0900000004` và chủ xe `0900000003` dùng `POST /api/v1/auth/login`. Admin `0900000001` và nhân viên `0900000002` dùng `POST /api/v1/auth/admin/login`.
+
+## Thanh toán cọc mô phỏng
+
+Chế độ `MOCK` tắt mặc định. Đặt `PAYMENT_SIMULATION_ENABLED=true` trong `backend/.env` rồi khởi động lại backend. Dùng [Swagger](http://localhost:8080/swagger-ui/index.html) để thử với dữ liệu lưu trong PostgreSQL.
+
+1. Dùng token **khách thuê** để gọi `POST /api/v1/bookings`, chọn xe có tiền cọc và giờ nhận, trả trong tương lai. Đơn ở trạng thái `PENDING_PAYMENT` và giữ lịch tối đa 15 phút.
+2. Gọi `POST /api/v1/payments` với `bookingId` vừa nhận và `"gateway": "MOCK"`. Lưu `id` của giao dịch trả về.
+3. Đổi sang token **admin**, gọi `POST /api/v1/payments/{id}/mock-confirm` bằng **ID giao dịch** trước khi hết hạn giữ chỗ. Backend ghi nhận giao dịch `COMPLETED`, chuyển đơn sang `CONFIRMED` và chốt lịch xe.
+4. Đổi lại token khách thuê và gọi `GET /api/v1/bookings/{id}` bằng **ID đơn** để kiểm tra kết quả.
+
+VNPay và MoMo sandbox sẽ được tích hợp sau. [Ví dụ dữ liệu gửi lên và cách xử lý lỗi](backend/PAYMENTS.md)
 
 ## Flyway
 

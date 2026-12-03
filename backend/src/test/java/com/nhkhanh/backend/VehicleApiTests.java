@@ -98,7 +98,7 @@ class VehicleApiTests {
                 .andExpect(jsonPath("$.licensePlate").value(plate))
                 .andExpect(jsonPath("$.status").value("PENDING"))
                 .andExpect(jsonPath("$.pricing.baseDailyPrice").value(950000))
-                .andExpect(jsonPath("$.images.length()").value(1))
+                .andExpect(jsonPath("$.images.length()").value(2))
                 .andExpect(jsonPath("$.features.length()").value(1))
                 .andReturn().getResponse();
         long vehicleId = jsonMapper.readTree(createRes.getContentAsByteArray()).get("id").asLong();
@@ -149,7 +149,13 @@ class VehicleApiTests {
         // Guest can now find and view the approved vehicle
         mvc.perform(get(PUBLIC_VEHICLES + "/" + vehicleId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.licensePlate").value(plate))
+                .andExpect(jsonPath("$.licensePlate").doesNotExist())
+                .andExpect(jsonPath("$.addressText").doesNotExist())
+                .andExpect(jsonPath("$.lat").doesNotExist())
+                .andExpect(jsonPath("$.lng").doesNotExist())
+                .andExpect(jsonPath("$.reviewedById").doesNotExist())
+                .andExpect(jsonPath("$.images.length()").value(1))
+                .andExpect(jsonPath("$.images[0].imageCategory").value("EXTERIOR"))
                 .andExpect(jsonPath("$.pricing.baseDailyPrice").value(1100000));
 
         mvc.perform(get(PUBLIC_VEHICLES)
@@ -157,7 +163,21 @@ class VehicleApiTests {
                         .param("query", "TestSedan")
                         .param("maxPrice", "1200000"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[?(@.id == " + vehicleId + ")]").exists());
+                .andExpect(jsonPath("$[?(@.id == " + vehicleId + ")]").exists())
+                .andExpect(jsonPath("$[?(@.id == " + vehicleId + ")].licensePlate").isEmpty())
+                .andExpect(jsonPath("$[?(@.id == " + vehicleId + ")].images[?(@.imageCategory == 'REGISTRATION_PAPER')]").isEmpty());
+
+        mvc.perform(get(PUBLIC_VEHICLES).param("query", plate)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == " + vehicleId + ")]").isEmpty());
+        mvc.perform(get(HOST_VEHICLES + "/" + vehicleId).header("Authorization", "Bearer " + hostToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.licensePlate").value(plate))
+                .andExpect(jsonPath("$.addressText").value("120 Nguyễn Văn Linh"))
+                .andExpect(jsonPath("$.images.length()").value(2));
+        mvc.perform(get(HOST_VEHICLES + "/" + vehicleId).header("Authorization", "Bearer " + otherHostToken))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(ADMIN_VEHICLES + "/" + vehicleId).header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.licensePlate").value(plate))
+                .andExpect(jsonPath("$.images.length()").value(2));
 
         // Host can toggle ACTIVE -> MAINTENANCE -> ACTIVE
         mvc.perform(patch(HOST_VEHICLES + "/" + vehicleId + "/status")
@@ -249,12 +269,10 @@ class VehicleApiTests {
                 Map.entry("city", "TP. Hồ Chí Minh"),
                 Map.entry("currentOdo", 15000),
                 Map.entry("featureIds", List.of(featureId)),
-                Map.entry("images", List.of(Map.of(
-                        "imageUrl", "https://example.com/car.jpg",
-                        "imageCategory", "EXTERIOR",
-                        "isPrimary", true,
-                        "sortOrder", 0
-                ))),
+                Map.entry("images", List.of(
+                        Map.of("imageUrl", "https://example.com/car.jpg", "imageCategory", "EXTERIOR", "isPrimary", true, "sortOrder", 0),
+                        Map.of("imageUrl", "https://example.com/registration.jpg", "imageCategory", "REGISTRATION_PAPER", "isPrimary", false, "sortOrder", 1)
+                )),
                 Map.entry("pricing", Map.of(
                         "baseDailyPrice", price,
                         "weekendSurchargePct", 10,

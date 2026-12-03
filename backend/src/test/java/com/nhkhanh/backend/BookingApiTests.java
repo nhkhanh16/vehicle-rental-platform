@@ -48,15 +48,18 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.payment.simulation-enabled=true")
 @AutoConfigureMockMvc
 class BookingApiTests {
     private static final String BOOKINGS = "/api/v1/bookings";
+    private static final String PAYMENTS = "/api/v1/payments";
 
     @Autowired private MockMvc mvc;
     @Autowired private JsonMapper jsonMapper;
@@ -123,11 +126,15 @@ class BookingApiTests {
     @AfterEach
     void removeFixtures() {
         if (vehicle != null) {
+            jdbc.update("delete from payment_transactions where booking_id in (select id from bookings where vehicle_id = ?)",
+                    vehicle.getId());
+            jdbc.update("delete from rental_contracts where booking_id in (select id from bookings where vehicle_id = ?)",
+                    vehicle.getId());
             jdbc.update("delete from bookings where vehicle_id = ?", vehicle.getId());
             jdbc.update("delete from vehicles where id = ?", vehicle.getId());
         }
         if (model != null) models.deleteById(model.getId());
-        accounts.deleteAllById(createdAccountIds);
+        createdAccountIds.forEach(id -> jdbc.update("delete from accounts where id = ?", id));
     }
 
     @Test
@@ -232,6 +239,276 @@ class BookingApiTests {
         mvc.perform(createRequest(firstRenterToken, bookingPayload(pickup, returnTime, "DELIVERY")))
                 .andExpect(status().isBadRequest());
         assertThat(holdCount()).isZero();
+    }
+
+    @Test
+    void confirmsMockDepositOnceAndPersistsTheBookingAndAvailability() throws Exception {
+        User admin = createUser(UserRole.ADMIN);
+        String adminToken = jwt.generateToken(admin.getId());
+        long bookingId = createBooking();
+        long paymentId = createMockPayment(bookingId);
+        createPayment(bookingId, firstRenterToken).andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(paymentId));
+
+        confirmPayment(paymentId, firstRenterToken).andExpect(status().isForbidden());
+        confirmPayment(paymentId, jwt.generateToken(createUser(UserRole.STAFF).getId()))
+                .andExpect(status().isForbidden());
+        confirmPayment(paymentId, adminToken).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.bookingStatus").value("CONFIRMED"))
+                .andExpect(jsonPath("$.gatewayTransactionId").value("MOCK-" + paymentId));
+        confirmPayment(paymentId, adminToken).andExpect(status().isOk());
+        createPayment(bookingId, firstRenterToken).andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(paymentId))
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
+
+        mvc.perform(get(BOOKINGS + "/" + bookingId).header(HttpHeaders.AUTHORIZATION, bearer(firstRenterToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.holdActive").value(false));
+        availability(pickup, returnTime).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(false));
+        mvc.perform(createRequest(secondRenterToken, bookingPayload(pickup, returnTime, "SELF_PICKUP")))
+                .andExpect(status().isConflict());
+
+        assertThat(jdbc.queryForObject("select count(*) from payment_transactions where booking_id = ?",
+                Integer.class, bookingId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select status from payment_transactions where id = ?", String.class, paymentId))
+                .isEqualTo("COMPLETED");
+        assertThat(jdbc.queryForObject("""
+                select count(*) from booking_status_logs
+                where booking_id = ? and from_status = 'PENDING_PAYMENT' and to_status = 'CONFIRMED' and changed_by = ?
+                """, Integer.class, bookingId, admin.getId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from vehicle_availability_blocks
+                where booking_id = ? and block_reason = 'BOOKING_CONFIRMED' and expires_at is null
+                """, Integer.class, bookingId)).isEqualTo(1);
+        assertThat(holdCount()).isZero();
+    }
+
+    @Test
+    void leavesExpiredMockPaymentUnconfirmedAfterAnotherRenterTakesTheSlot() throws Exception {
+        String adminToken = jwt.generateToken(createUser(UserRole.ADMIN).getId());
+        long bookingId = createBooking();
+        long paymentId = createMockPayment(bookingId);
+        jdbc.update("update vehicle_availability_blocks set expires_at = ? where booking_id = ?",
+                Timestamp.valueOf(pickup.minusWeeks(4)), bookingId);
+
+        mvc.perform(createRequest(secondRenterToken, bookingPayload(pickup, returnTime, "SELF_PICKUP")))
+                .andExpect(status().isCreated());
+        createPayment(bookingId, firstRenterToken).andExpect(status().isConflict());
+        confirmPayment(paymentId, adminToken).andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject("select status from payment_transactions where id = ?", String.class, paymentId))
+                .isEqualTo("PENDING");
+        assertThat(jdbc.queryForObject("select count(*) from booking_status_logs where booking_id = ?",
+                Integer.class, bookingId)).isZero();
+    }
+
+    @Test
+    void paymentBelongsToTheRenterAndCancellationPreventsConfirmation() throws Exception {
+        String adminToken = jwt.generateToken(createUser(UserRole.ADMIN).getId());
+        long bookingId = createBooking();
+        createPayment(bookingId, secondRenterToken).andExpect(status().isNotFound());
+        mvc.perform(post(PAYMENTS).contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsBytes(Map.of("bookingId", bookingId, "gateway", "MOCK"))))
+                .andExpect(status().isUnauthorized());
+        long paymentId = createMockPayment(bookingId);
+
+        cancel(bookingId, firstRenterToken).andExpect(status().isOk());
+        confirmPayment(paymentId, adminToken).andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject("select status from payment_transactions where id = ?", String.class, paymentId))
+                .isEqualTo("FAILED");
+        availability(pickup, returnTime).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(true));
+    }
+
+    @Test
+    void preventsTwoConcurrentMockConfirmationsFromWritingTwice() throws Exception {
+        String adminToken = jwt.generateToken(createUser(UserRole.ADMIN).getId());
+        long bookingId = createBooking();
+        long paymentId = createMockPayment(bookingId);
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> confirmPayment(paymentId, adminToken).andReturn().getResponse().getStatus());
+            var second = executor.submit(() -> confirmPayment(paymentId, adminToken).andReturn().getResponse().getStatus());
+            assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS))).containsExactly(200, 200);
+        }
+        assertThat(jdbc.queryForObject("select count(*) from booking_status_logs where booking_id = ?",
+                Integer.class, bookingId)).isEqualTo(1);
+    }
+
+    @Test
+    void hostSeesOnlyConfirmedOrdersForTheirOwnVehicles() throws Exception {
+        String otherHostToken = jwt.generateToken(createUser(UserRole.HOST).getId());
+        String list = "/api/v1/host/bookings";
+        long bookingId = createBooking();
+        String detail = list + "/" + bookingId;
+        mvc.perform(get(list).header(HttpHeaders.AUTHORIZATION, bearer(hostToken)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        mvc.perform(get(detail).header(HttpHeaders.AUTHORIZATION, bearer(hostToken))).andExpect(status().isNotFound());
+
+        confirmBooking(bookingId);
+        mvc.perform(get(list).header(HttpHeaders.AUTHORIZATION, bearer(hostToken)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(bookingId));
+        mvc.perform(get(detail).header(HttpHeaders.AUTHORIZATION, bearer(hostToken)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.pickupAddress").value("Booking Test"));
+        mvc.perform(get(detail).header(HttpHeaders.AUTHORIZATION, bearer(otherHostToken))).andExpect(status().isNotFound());
+        mvc.perform(get(detail).header(HttpHeaders.AUTHORIZATION, bearer(firstRenterToken))).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void twoParticipantsSignAndConfirmHandoverInOrder() throws Exception {
+        long bookingId = createBooking();
+        String trip = BOOKINGS + "/" + bookingId;
+        var terms = Map.of("collateralType", "NONE");
+        postJson(trip + "/contract", hostToken, terms).andExpect(status().isConflict());
+        confirmBooking(bookingId);
+        postJson(trip + "/contract", firstRenterToken, terms).andExpect(status().isForbidden());
+        postJson(trip + "/contract", hostToken, terms).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DRAFT"));
+        mvc.perform(get(trip + "/contract").header(HttpHeaders.AUTHORIZATION, bearer(secondRenterToken)))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(trip + "/contract").header(HttpHeaders.AUTHORIZATION, bearer(firstRenterToken)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.bookingId").value(bookingId));
+
+        String handovers = trip + "/handovers";
+        var intake = Map.of("type", "CHECK_IN", "odoReading", 10000, "fuelLevelPct", 85);
+        postJson(handovers, hostToken, intake).andExpect(status().isConflict());
+        postAction(trip + "/contract/sign", hostToken).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("HOST_CONFIRMED"));
+        postAction(trip + "/contract/sign", firstRenterToken).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SIGNED"));
+        postAction(trip + "/contract/sign", firstRenterToken).andExpect(status().isOk());
+        var checkIn = postJson(handovers, hostToken, intake).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.bookingStatus").value("CONFIRMED"))
+                .andReturn().getResponse();
+        long checkInId = jsonMapper.readTree(checkIn.getContentAsByteArray()).get("id").asLong();
+        postJson(handovers, hostToken, intake).andExpect(status().isConflict());
+        postJson(handovers, hostToken, Map.of("type", "CHECK_OUT", "odoReading", 10100, "fuelLevelPct", 70))
+                .andExpect(status().isConflict());
+        postAction(handovers + "/" + checkInId + "/confirm", hostToken).andExpect(status().isForbidden());
+        postAction(handovers + "/" + checkInId + "/confirm", secondRenterToken).andExpect(status().isNotFound());
+        jdbc.update("update handover_records set host_confirmed_at = null where id = ?", checkInId);
+        postAction(handovers + "/" + checkInId + "/confirm", firstRenterToken).andExpect(status().isConflict());
+        jdbc.update("update handover_records set host_confirmed_at = created_at where id = ?", checkInId);
+        postAction(handovers + "/" + checkInId + "/confirm", firstRenterToken).andExpect(status().isOk())
+                .andExpect(jsonPath("$.bookingStatus").value("IN_PROGRESS"));
+
+        postJson(handovers, hostToken, Map.of("type", "CHECK_OUT", "odoReading", 9999, "fuelLevelPct", 70))
+                .andExpect(status().isBadRequest());
+        var checkOut = postJson(handovers, hostToken, Map.of("type", "CHECK_OUT", "odoReading", 10200, "fuelLevelPct", 70))
+                .andExpect(status().isCreated()).andReturn().getResponse();
+        long checkOutId = jsonMapper.readTree(checkOut.getContentAsByteArray()).get("id").asLong();
+        postAction(handovers + "/" + checkOutId + "/confirm", firstRenterToken).andExpect(status().isOk())
+                .andExpect(jsonPath("$.bookingStatus").value("COMPLETED"));
+        postAction(handovers + "/" + checkOutId + "/confirm", firstRenterToken).andExpect(status().isOk());
+        mvc.perform(get(handovers).header(HttpHeaders.AUTHORIZATION, bearer(hostToken)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(get(trip).header(HttpHeaders.AUTHORIZATION, bearer(firstRenterToken)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.actualReturnTime").isString());
+        assertThat(jdbc.queryForObject("select current_odo from vehicles where id = ?", Integer.class, vehicle.getId())).isEqualTo(10200);
+        assertThat(jdbc.queryForObject("select count(*) from booking_status_logs where booking_id = ?", Integer.class, bookingId))
+                .isEqualTo(3);
+        availability(pickup, returnTime).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(true));
+    }
+
+    @Test
+    void hostCanRemoveOnlyTheirOwnManualScheduleBlocks() throws Exception {
+        String calendar = calendarPath();
+        String otherHost = jwt.generateToken(createUser(UserRole.HOST).getId());
+        mvc.perform(get(calendar).header(HttpHeaders.AUTHORIZATION, bearer(otherHost))).andExpect(status().isNotFound());
+        postJson(calendar, hostToken, blockPayload("BOOKING_CONFIRMED")).andExpect(status().isBadRequest());
+        var response = postJson(calendar, hostToken, blockPayload("MAINTENANCE"))
+                .andExpect(status().isCreated()).andReturn().getResponse();
+        long blockId = jsonMapper.readTree(response.getContentAsByteArray()).get("id").asLong();
+        postJson(calendar, hostToken, blockPayload("HOST_MANUAL")).andExpect(status().isConflict());
+        mvc.perform(createRequest(firstRenterToken, bookingPayload(pickup, returnTime, "SELF_PICKUP")))
+                .andExpect(status().isConflict());
+        mvc.perform(delete(calendar + "/" + blockId).header(HttpHeaders.AUTHORIZATION, bearer(otherHost)))
+                .andExpect(status().isNotFound());
+        mvc.perform(delete(calendar + "/" + blockId).header(HttpHeaders.AUTHORIZATION, bearer(hostToken)))
+                .andExpect(status().isNoContent());
+
+        long bookingId = createBooking();
+        postJson(calendar, hostToken, blockPayload("HOST_MANUAL")).andExpect(status().isConflict());
+        mvc.perform(patch("/api/v1/host/vehicles/" + vehicle.getId() + "/status")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(hostToken)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"MAINTENANCE\"}"))
+                .andExpect(status().isConflict());
+        var hold = mvc.perform(get(calendar).header(HttpHeaders.AUTHORIZATION, bearer(hostToken)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].reason").value("BOOKING_HOLD"))
+                .andExpect(jsonPath("$[0].bookingId").doesNotExist()).andReturn().getResponse();
+        long holdId = jsonMapper.readTree(hold.getContentAsByteArray()).get(0).get("id").asLong();
+        confirmBooking(bookingId);
+        mvc.perform(get(calendar).header(HttpHeaders.AUTHORIZATION, bearer(hostToken)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].bookingId").value(bookingId));
+        mvc.perform(delete(calendar + "/" + holdId).header(HttpHeaders.AUTHORIZATION, bearer(hostToken)))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void manualScheduleBlockAndBookingCompeteForTheSameVehicleLock() throws Exception {
+        byte[] request = bookingPayload(pickup, returnTime, "SELF_PICKUP");
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            List<Future<Integer>> requests = new ArrayList<>();
+            new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
+                vehicles.lockForBooking(vehicle.getId()).orElseThrow();
+                requests.add(executor.submit(() -> requestStatus(firstRenterToken, request)));
+                requests.add(executor.submit(() -> postJson(calendarPath(), hostToken, blockPayload("HOST_MANUAL"))
+                        .andReturn().getResponse().getStatus()));
+                awaitRequestsWaitingForVehicleLock();
+            });
+            assertThat(List.of(requests.get(0).get(10, TimeUnit.SECONDS), requests.get(1).get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(201, 409);
+        }
+    }
+
+    private void confirmBooking(long bookingId) throws Exception {
+        String adminToken = jwt.generateToken(createUser(UserRole.ADMIN).getId());
+        confirmPayment(createMockPayment(bookingId), adminToken).andExpect(status().isOk());
+    }
+
+    private ResultActions postAction(String path, String token) throws Exception {
+        return mvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, bearer(token)));
+    }
+
+    private ResultActions postJson(String path, String token, Map<String, ?> payload) throws Exception {
+        return mvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, bearer(token))
+                .contentType(MediaType.APPLICATION_JSON).content(jsonMapper.writeValueAsBytes(payload)));
+    }
+
+    private String calendarPath() {
+        return "/api/v1/host/vehicles/" + vehicle.getId() + "/availability-blocks";
+    }
+
+    private Map<String, String> blockPayload(String reason) {
+        return Map.of("startTime", pickup.toString(), "endTime", returnTime.toString(), "reason", reason);
+    }
+
+    private long createBooking() throws Exception {
+        var response = mvc.perform(createRequest(firstRenterToken, bookingPayload(pickup, returnTime, "SELF_PICKUP")))
+                .andExpect(status().isCreated()).andReturn().getResponse();
+        return jsonMapper.readTree(response.getContentAsByteArray()).get("id").asLong();
+    }
+
+    private long createMockPayment(long bookingId) throws Exception {
+        var response = createPayment(bookingId, firstRenterToken).andExpect(status().isOk())
+                .andExpect(jsonPath("$.bookingId").value(bookingId))
+                .andExpect(jsonPath("$.gateway").value("MOCK"))
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.amount").value(483000))
+                .andReturn().getResponse();
+        return jsonMapper.readTree(response.getContentAsByteArray()).get("id").asLong();
+    }
+
+    private ResultActions createPayment(long bookingId, String token) throws Exception {
+        return mvc.perform(post(PAYMENTS).header(HttpHeaders.AUTHORIZATION, bearer(token))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(jsonMapper.writeValueAsBytes(Map.of("bookingId", bookingId, "gateway", "MOCK"))));
+    }
+
+    private ResultActions confirmPayment(long paymentId, String token) throws Exception {
+        return mvc.perform(post(PAYMENTS + "/" + paymentId + "/mock-confirm")
+                .header(HttpHeaders.AUTHORIZATION, bearer(token)));
     }
 
     private void awaitRequestsWaitingForVehicleLock() {
