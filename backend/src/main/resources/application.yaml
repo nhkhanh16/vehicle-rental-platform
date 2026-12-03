@@ -30,3 +30,5 @@ app:
     expiration: ${JWT_EXPIRATION:86400000}
   google:
     client-id: ${GOOGLE_CLIENT_ID:}
+  payment:
+    simulation-enabled: ${PAYMENT_SIMULATION_ENABLED:false}

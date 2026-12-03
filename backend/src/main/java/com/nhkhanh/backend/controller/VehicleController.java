@@ -1,6 +1,6 @@
 package com.nhkhanh.backend.controller;
 
-import com.nhkhanh.backend.dto.VehicleResponse;
+import com.nhkhanh.backend.dto.PublicVehicleResponse;
 import com.nhkhanh.backend.entity.BodyType;
 import com.nhkhanh.backend.entity.FuelType;
 import com.nhkhanh.backend.entity.TransmissionType;
@@ -32,7 +32,7 @@ public class VehicleController {
 
     @GetMapping
     @Operation(summary = "Tìm kiếm danh sách xe đang hoạt động (ACTIVE)")
-    public ResponseEntity<List<VehicleResponse>> searchVehicles(
+    public ResponseEntity<List<PublicVehicleResponse>> searchVehicles(
             @RequestParam(required = false) String city,
             @RequestParam(required = false) String district,
             @RequestParam(required = false) String query,
@@ -49,7 +49,7 @@ public class VehicleController {
 
     @GetMapping("/{id}")
     @Operation(summary = "Xem chi tiết xe theo ID")
-    public ResponseEntity<VehicleResponse> getVehicleById(
+    public ResponseEntity<PublicVehicleResponse> getVehicleById(
             @PathVariable Long id,
             @AuthenticationPrincipal UserPrincipal principal
     ) {

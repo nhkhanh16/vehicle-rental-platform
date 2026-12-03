@@ -35,6 +35,9 @@ public class Booking {
     @Column(name = "return_time", nullable = false)
     private LocalDateTime returnTime;
 
+    @Column(name = "actual_return_time")
+    private LocalDateTime actualReturnTime;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "delivery_type", nullable = false, length = 20)
     private DeliveryType deliveryType;
@@ -99,6 +102,22 @@ public class Booking {
 
     public void cancel(LocalDateTime now) {
         status = BookingStatus.CANCELLED;
+        updatedAt = now;
+    }
+
+    public void confirmDeposit(LocalDateTime now) {
+        status = BookingStatus.CONFIRMED;
+        updatedAt = now;
+    }
+
+    public void startTrip(LocalDateTime now) {
+        status = BookingStatus.IN_PROGRESS;
+        updatedAt = now;
+    }
+
+    public void completeTrip(LocalDateTime returnedAt, LocalDateTime now) {
+        status = BookingStatus.COMPLETED;
+        actualReturnTime = returnedAt;
         updatedAt = now;
     }
 }

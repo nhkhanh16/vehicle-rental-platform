@@ -20,10 +20,17 @@ public record BookingResponse(
         BookingPrice price,
         LocalDateTime holdExpiresAt,
         boolean holdActive,
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        String renterName,
+        Long hostId,
+        String hostName,
+        String licensePlate,
+        String pickupAddress,
+        LocalDateTime actualReturnTime
 ) {
     public static BookingResponse fromEntity(Booking booking, long days, VehicleAvailabilityBlock hold, LocalDateTime now) {
-        var model = booking.getVehicle().getCarModel();
+        var vehicle = booking.getVehicle();
+        var model = vehicle.getCarModel();
         var price = new BookingPrice(
                 days, booking.getRentalSubtotal(), booking.getWeekendSurcharge(),
                 booking.getDeliveryFee(), booking.getDiscountAmount(), booking.getPlatformFee(),
@@ -32,12 +39,20 @@ public record BookingResponse(
         LocalDateTime expiresAt = hold == null ? null : hold.getExpiresAt();
         boolean active = booking.getStatus() == BookingStatus.PENDING_PAYMENT && hold != null
                 && (expiresAt == null || expiresAt.isAfter(now));
+        boolean canSeePickupDetails = switch (booking.getStatus()) {
+            case CONFIRMED, IN_PROGRESS, COMPLETED, DISPUTED -> true;
+            default -> false;
+        };
 
         return new BookingResponse(
                 booking.getId(), booking.getBookingCode(), booking.getRenter().getId(),
                 booking.getVehicle().getId(), model.getBrandName() + " " + model.getModelName(),
                 booking.getPickupTime(), booking.getReturnTime(), booking.getDeliveryType(),
-                booking.getStatus(), price, expiresAt, active, booking.getCreatedAt()
+                booking.getStatus(), price, expiresAt, active, booking.getCreatedAt(),
+                booking.getRenter().getFullName(), vehicle.getHost().getId(), vehicle.getHost().getFullName(),
+                canSeePickupDetails ? vehicle.getLicensePlate() : null,
+                canSeePickupDetails ? vehicle.getAddressText() : null,
+                booking.getActualReturnTime()
         );
     }
 }

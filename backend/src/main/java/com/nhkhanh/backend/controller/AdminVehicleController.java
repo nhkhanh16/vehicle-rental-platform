@@ -34,6 +34,12 @@ public class AdminVehicleController {
         return ResponseEntity.ok(vehicleService.listAllVehicles(status));
     }
 
+    @GetMapping("/{id}")
+    @Operation(summary = "Xem đầy đủ thông tin xe để kiểm duyệt")
+    public VehicleResponse getVehicle(@PathVariable Long id) {
+        return vehicleService.getVehicleForReview(id);
+    }
+
     @PatchMapping("/{id}/review")
     @Operation(summary = "Duyệt (ACTIVE) hoặc từ chối (REJECTED) xe đăng ký")
     public ResponseEntity<VehicleResponse> reviewVehicle(

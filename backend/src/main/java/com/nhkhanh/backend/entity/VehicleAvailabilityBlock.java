@@ -49,5 +49,19 @@ public class VehicleAvailabilityBlock {
         this.expiresAt = expiresAt;
         this.createdAt = booking.getCreatedAt();
     }
+
+    public VehicleAvailabilityBlock(Vehicle vehicle, LocalDateTime startTime, LocalDateTime endTime,
+                                    AvailabilityBlockReason reason, LocalDateTime createdAt) {
+        this.vehicle = vehicle;
+        this.startTime = startTime;
+        this.endTime = endTime;
+        this.blockReason = reason;
+        this.createdAt = createdAt;
+    }
+
+    public void confirmReservation() {
+        blockReason = AvailabilityBlockReason.BOOKING_CONFIRMED;
+        expiresAt = null;
+    }
 }
 
