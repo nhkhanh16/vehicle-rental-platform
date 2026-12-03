@@ -8,12 +8,13 @@ export type VerificationStatus = "PENDING" | "APPROVED" | "REJECTED";
 
 export interface User {
   id: number;
-  email: string;
+  email: string | null;
   phone: string | null;
   fullName: string;
   avatarUrl?: string | null;
   authProvider: AuthProvider;
   role: UserRole;
+  roles?: UserRole[];
   status: UserStatus;
   reputationScore: number;
   createdAt: string;

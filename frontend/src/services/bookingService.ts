@@ -39,6 +39,7 @@ function rentalState(): RentalState {
     promotions: SEED_PROMOTIONS,
   });
 
+  // Recover rentals saved by earlier versions without discarding their handover history.
   return {
     ...state,
     bookings: bookings.map((booking) => {

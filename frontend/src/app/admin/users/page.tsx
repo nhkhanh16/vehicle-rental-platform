@@ -47,10 +47,10 @@ export default function AdminUsersPage() {
       </p>
     );
   }
-  return <AccountManager key={user.id} currentUserEmail={user.email} />;
+  return <AccountManager key={user.id} currentUserId={user.id} />;
 }
 
-function AccountManager({ currentUserEmail }: { currentUserEmail: string }) {
+function AccountManager({ currentUserId }: { currentUserId: number }) {
   const { showToast } = useToast();
   const [draft, setDraft] = useState(EMPTY_FILTERS);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
@@ -114,7 +114,7 @@ function AccountManager({ currentUserEmail }: { currentUserEmail: string }) {
             <input
               type="search"
               value={draft.query}
-              placeholder="Tên hoặc email"
+              placeholder="Tên, SĐT hoặc email"
               onChange={(event) => setDraft({ ...draft, query: event.target.value })}
               className={FILTER_CONTROL}
             />
@@ -193,7 +193,9 @@ function AccountManager({ currentUserEmail }: { currentUserEmail: string }) {
                   <tr key={account.id}>
                     <th scope="row" className="min-w-44 px-4 py-3 font-normal">
                       <div className="font-medium text-slate-900">{account.fullName}</div>
-                      <div className="break-all text-xs text-slate-600">{account.email}</div>
+                      <div className="break-all text-xs text-slate-600">
+                        {[account.phone, account.email].filter(Boolean).join(" • ")}
+                      </div>
                     </th>
                     <td className="whitespace-nowrap px-4 py-3 text-slate-700">{ROLE_LABELS[account.role]}</td>
                     <td className="whitespace-nowrap px-4 py-3">
@@ -202,7 +204,7 @@ function AccountManager({ currentUserEmail }: { currentUserEmail: string }) {
                       </span>
                     </td>
                     <td className="px-4 py-3">
-                      {account.email === currentUserEmail ? (
+                      {account.id === currentUserId ? (
                         <span className="whitespace-nowrap text-xs text-slate-500">Tài khoản của bạn</span>
                       ) : pendingAction?.user.id === account.id ? (
                         <div className="min-w-48 space-y-2">

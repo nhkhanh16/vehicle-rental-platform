@@ -8,6 +8,10 @@ spring:
     username: ${POSTGRES_USER}
     password: ${POSTGRES_PASSWORD}
     driver-class-name: org.postgresql.Driver
+  servlet:
+    multipart:
+      max-file-size: 8MB
+      max-request-size: 17MB
   jpa:
     hibernate:
       ddl-auto: validate
@@ -28,3 +32,9 @@ app:
   jwt:
     secret: ${JWT_SECRET}
     expiration: ${JWT_EXPIRATION:86400000}
+  google:
+    client-id: ${GOOGLE_CLIENT_ID:}
+  payment:
+    simulation-enabled: ${PAYMENT_SIMULATION_ENABLED:false}
+  storage:
+    kyc-directory: ${KYC_STORAGE_DIRECTORY:./data/kyc}

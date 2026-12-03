@@ -56,6 +56,7 @@ function BookingManager({ user, detail }: { user: User; detail: NonNullable<Retu
   const pendingHandover = handovers.find((record) => record.handoverType === nextHandover);
   const canSign = booking.status === "CONFIRMED" && contract &&
     !(role === "HOST" ? contract.hostConfirmedAt : contract.renterConfirmedAt);
+
   async function run(action: () => Promise<unknown>, message: string) {
     if (updating) return;
     setUpdating(true);

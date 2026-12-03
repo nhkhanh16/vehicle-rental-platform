@@ -190,7 +190,6 @@ export default function AdminDashboardPage() {
           </div>
           <p className="mt-3 text-2xl font-bold text-slate-900">{promoCount}</p>
         </Link>}
-
       </div>
     </div>
   );
