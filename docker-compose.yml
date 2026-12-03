@@ -21,11 +21,15 @@ services:
       - ./backend/.env
     environment:
       DB_HOST: postgres
+      KYC_STORAGE_DIRECTORY: /var/lib/app/kyc
     ports:
       - "8080:8080"
+    volumes:
+      - kyc_data:/var/lib/app/kyc
     depends_on:
       postgres:
         condition: service_healthy
 
 volumes:
   postgres_data:
+  kyc_data:

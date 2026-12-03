@@ -39,6 +39,7 @@ public class RentalTripService {
     private final BookingStatusLogRepository statusLogs;
     private final VehicleRepository vehicles;
     private final VehicleAvailabilityBlockRepository blocks;
+    private final NotificationService notifications;
 
     @Transactional(readOnly = true)
     public RentalContractResponse getContract(Long bookingId, User user) {
@@ -61,6 +62,9 @@ public class RentalTripService {
 
         requireStatus(booking, BookingStatus.CONFIRMED, "A contract requires a confirmed booking");
         RentalContract contract = contracts.save(new RentalContract(booking, request.collateralType(), note, BookingService.now()));
+        notifications.create(booking.getRenter(), "CONTRACT_CREATED", "Hợp đồng thuê xe đã sẵn sàng",
+                "Chủ xe đã tạo hợp đồng cho chuyến đi " + booking.getBookingCode() + ".",
+                "BOOKING", booking.getId());
         return RentalContractResponse.fromEntity(contract);
     }
 
@@ -79,6 +83,11 @@ public class RentalTripService {
         LocalDateTime now = BookingService.now();
         if (role == UserRole.HOST) contract.confirmByHost(now);
         else contract.confirmByRenter(now);
+        User recipient = role == UserRole.HOST ? booking.getRenter() : booking.getVehicle().getHost();
+        notifications.create(recipient, "CONTRACT_SIGNED", "Hợp đồng vừa được ký",
+                (role == UserRole.HOST ? "Chủ xe" : "Khách thuê") + " đã ký hợp đồng chuyến đi "
+                        + booking.getBookingCode() + ".",
+                "BOOKING", booking.getId());
         return RentalContractResponse.fromEntity(contract);
     }
 
@@ -111,6 +120,10 @@ public class RentalTripService {
 
         HandoverRecord record = handovers.save(new HandoverRecord(booking, request.type(), request.odoReading(),
                 request.fuelLevelPct(), normalizeNote(request.conditionNotes()), BookingService.now()));
+        notifications.create(booking.getRenter(), "HANDOVER_READY", "Cần xác nhận bàn giao xe",
+                "Chủ xe đã ghi nhận bước bàn giao " + request.type() + " cho chuyến đi "
+                        + booking.getBookingCode() + ".",
+                "BOOKING", booking.getId());
         return HandoverResponse.fromEntity(record);
     }
 
@@ -142,6 +155,10 @@ public class RentalTripService {
             blocks.deleteByBookingIdAndBlockReason(bookingId, AvailabilityBlockReason.BOOKING_CONFIRMED);
         }
         statusLogs.save(new BookingStatusLog(booking, from, user, "Renter confirmed " + record.getType(), now));
+        notifications.create(booking.getVehicle().getHost(), "HANDOVER_CONFIRMED", "Bàn giao xe đã được xác nhận",
+                "Khách thuê đã xác nhận bước bàn giao " + record.getType() + " cho chuyến đi "
+                        + booking.getBookingCode() + ".",
+                "BOOKING", booking.getId());
         return HandoverResponse.fromEntity(record);
     }
 

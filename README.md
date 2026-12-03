@@ -51,6 +51,14 @@ Mở [Swagger](http://localhost:8080/swagger-ui/index.html) hoặc kiểm tra [t
 
 Tài khoản mẫu đăng nhập bằng số điện thoại và mật khẩu `DEMO_SEED_PASSWORD` đã dùng khi chạy Flyway lần đầu. Khách thuê `0900000004` và chủ xe `0900000003` dùng `POST /api/v1/auth/login`. Admin `0900000001` và nhân viên `0900000002` dùng `POST /api/v1/auth/admin/login`.
 
+## KYC, tài khoản, đánh giá và thông báo
+
+- Người thuê/chủ xe có thể gửi và xem giấy tờ tại `GET/POST /api/v1/users/me/kyc-documents`. Ảnh hai mặt được chuyển thành PNG, giới hạn 8 MB mỗi ảnh, và lưu trong volume riêng `kyc_data` (Docker) hoặc `backend/data/kyc` (chạy trực tiếp); ảnh không được phục vụ công khai. Chủ hồ sơ và admin/nhân viên mới đọc được ảnh qua URL trong phản hồi.
+- Admin và nhân viên duyệt hồ sơ bằng `GET /api/v1/admin/kyc-documents` và `PATCH /api/v1/admin/kyc-documents/{id}/review`; từ chối cần có lý do.
+- Admin tìm/lọc tài khoản bằng `GET /api/v1/admin/users` và tạm khóa/mở khóa bằng `PATCH /api/v1/admin/users/{id}/status`. Không thể tự khóa hoặc khóa admin đang hoạt động cuối cùng.
+- Khách thuê chỉ đánh giá được chuyến `COMPLETED`, mỗi chuyến một lần, qua `POST /api/v1/bookings/{id}/reviews`. Đánh giá công khai theo xe tại `GET /api/v1/vehicles/{id}/reviews`.
+- Thông báo theo tài khoản: `GET /api/v1/notifications`, `PATCH /api/v1/notifications/{id}/read`, và `PATCH /api/v1/notifications/read-all`.
+
 ## Thanh toán cọc mô phỏng
 
 Chế độ `MOCK` tắt mặc định. Đặt `PAYMENT_SIMULATION_ENABLED=true` trong `backend/.env` rồi khởi động lại backend. Dùng [Swagger](http://localhost:8080/swagger-ui/index.html) để thử với dữ liệu lưu trong PostgreSQL.

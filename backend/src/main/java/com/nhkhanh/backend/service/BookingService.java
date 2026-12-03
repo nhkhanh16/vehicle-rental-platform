@@ -55,6 +55,7 @@ public class BookingService {
     private final BookingRepository bookings;
     private final VehicleAvailabilityBlockRepository blocks;
     private final PaymentTransactionRepository payments;
+    private final NotificationService notifications;
 
     @Transactional(readOnly = true)
     public boolean isAvailable(Long vehicleId, LocalDateTime pickupTime, LocalDateTime returnTime) {
@@ -106,6 +107,9 @@ public class BookingService {
         LocalDateTime expiry = now.plusMinutes(HOLD_MINUTES);
         LocalDateTime holdUntil = expiry.isBefore(period.pickupTime()) ? expiry : period.pickupTime();
         VehicleAvailabilityBlock hold = blocks.save(new VehicleAvailabilityBlock(booking, holdUntil));
+        notifications.create(vehicle.getHost(), "BOOKING_CREATED", "Yêu cầu thuê xe mới",
+                "Bạn nhận được yêu cầu thuê xe " + booking.getBookingCode() + ".",
+                "BOOKING", booking.getId());
         return BookingResponse.fromEntity(booking, price.days(), hold, now);
     }
 
@@ -163,6 +167,9 @@ public class BookingService {
         blocks.deleteByBookingIdAndBlockReason(bookingId, AvailabilityBlockReason.BOOKING_HOLD);
         payments.findByBookingIdAndGatewayAndStatus(bookingId, PaymentTransaction.Gateway.MOCK, PaymentTransaction.Status.PENDING)
                 .ifPresent(PaymentTransaction::fail);
+        notifications.create(booking.getVehicle().getHost(), "BOOKING_CANCELLED", "Yêu cầu thuê xe đã hủy",
+                "Yêu cầu thuê xe " + booking.getBookingCode() + " đã được khách thuê hủy.",
+                "BOOKING", booking.getId());
         return response(booking, null, now);
     }
 
