@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import LogoutButton from "@/components/auth/LogoutButton";
 import { useAuth } from "@/components/providers/AuthProvider";
 import {
-  AlertTriangle,
   ArrowLeft,
   Car,
   CarFront,
@@ -24,7 +23,6 @@ const menuItems = [
   { href: "/admin/vehicles", label: "Duyệt xe", icon: CarFront },
   { href: "/admin/kyc", label: "Duyệt KYC", icon: FileCheck2 },
   { href: "/admin/promotions", label: "Khuyến mãi", icon: Tag, adminOnly: true },
-  { href: "/admin/disputes", label: "Sự cố", icon: AlertTriangle },
 ];
 
 export default function AdminSidebar() {

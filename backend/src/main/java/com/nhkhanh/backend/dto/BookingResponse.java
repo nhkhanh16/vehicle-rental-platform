@@ -40,7 +40,7 @@ public record BookingResponse(
         boolean active = booking.getStatus() == BookingStatus.PENDING_PAYMENT && hold != null
                 && (expiresAt == null || expiresAt.isAfter(now));
         boolean canSeePickupDetails = switch (booking.getStatus()) {
-            case CONFIRMED, IN_PROGRESS, COMPLETED, DISPUTED -> true;
+            case CONFIRMED, IN_PROGRESS, COMPLETED -> true;
             default -> false;
         };
 

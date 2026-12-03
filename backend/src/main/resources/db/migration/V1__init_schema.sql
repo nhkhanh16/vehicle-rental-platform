@@ -197,7 +197,7 @@ CREATE TABLE bookings (
                           online_hold_amount NUMERIC(15, 2) NOT NULL,
                           direct_pay_amount NUMERIC(15, 2) NOT NULL,
                           is_overdue BOOLEAN NOT NULL DEFAULT FALSE,
-                          status VARCHAR(25) NOT NULL DEFAULT 'PENDING_PAYMENT' CHECK (status IN ('PENDING_PAYMENT', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'DISPUTED')),
+                          status VARCHAR(25) NOT NULL DEFAULT 'PENDING_PAYMENT' CHECK (status IN ('PENDING_PAYMENT', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED')),
                           created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                           updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                           CHECK (return_time > pickup_time)
@@ -268,23 +268,6 @@ CREATE TABLE handover_records (
                                   renter_confirmed_at TIMESTAMP,
                                   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                                   UNIQUE (booking_id, handover_type)
-);
-
-CREATE TABLE incidents_disputes (
-                                    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-                                    booking_id BIGINT NOT NULL REFERENCES bookings(id),
-                                    reported_by BIGINT NOT NULL REFERENCES users(id),
-                                    incident_type VARCHAR(30) NOT NULL CHECK (incident_type IN ('DAMAGE', 'TRAFFIC_FINE', 'LATE_RETURN')),
-                                    description TEXT NOT NULL,
-                                    evidence_urls TEXT,
-                                    proposed_amount NUMERIC(15, 2) NOT NULL DEFAULT 0,
-                                    agreed_amount NUMERIC(15, 2),
-                                    host_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
-                                    renter_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
-                                    resolution_method VARCHAR(30) CHECK (resolution_method IN ('SELF_SETTLED', 'INSURANCE', 'UNRESOLVED_REPORT')),
-                                    settlement_pdf_url VARCHAR(500),
-                                    resolved_at TIMESTAMP,
-                                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE reviews (
