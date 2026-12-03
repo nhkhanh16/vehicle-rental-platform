@@ -104,8 +104,7 @@ export type BookingStatus =
   | "CONFIRMED"
   | "IN_PROGRESS"
   | "COMPLETED"
-  | "CANCELLED"
-  | "DISPUTED";
+  | "CANCELLED";
 
 export interface Promotion {
   id: number;
@@ -152,11 +151,6 @@ export interface Booking {
 export type CollateralType = "CASH" | "MOTORBIKE_AND_REG" | "NONE";
 export type ContractStatus = "DRAFT" | "HOST_CONFIRMED" | "SIGNED" | "VOIDED";
 export type HandoverType = "CHECK_IN" | "CHECK_OUT";
-export type IncidentType = "DAMAGE" | "TRAFFIC_FINE" | "LATE_RETURN";
-export type ResolutionMethod =
-  | "SELF_SETTLED"
-  | "INSURANCE"
-  | "UNRESOLVED_REPORT";
 
 export interface RentalContract {
   id: number;
@@ -178,23 +172,6 @@ export interface HandoverRecord {
   conditionNotes: string;
   hostConfirmedAt?: string;
   renterConfirmedAt?: string;
-  createdAt: string;
-}
-
-export interface IncidentDispute {
-  id: number;
-  bookingId: number;
-  bookingCode: string;
-  reportedByName: string;
-  incidentType: IncidentType;
-  description: string;
-  proposedAmount: number;
-  agreedAmount?: number;
-  hostConfirmed: boolean;
-  renterConfirmed: boolean;
-  resolutionMethod?: ResolutionMethod;
-  resolvedAt?: string;
-  previousBookingStatus?: Extract<BookingStatus, "IN_PROGRESS" | "COMPLETED">;
   createdAt: string;
 }
 

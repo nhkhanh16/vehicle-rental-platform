@@ -11,14 +11,36 @@ function errorResponse(message: string, status: number) {
 }
 
 function isAllowed(path: string, method: string) {
+  const id = "[1-9]\\d*";
   switch (method) {
     case "GET":
-      return ["auth/me", "health", "car-models", "features"].includes(path);
+      return [
+        "auth/me",
+        "health",
+        "car-models",
+        "features",
+        "users/me/kyc-documents",
+        "admin/users",
+        "admin/kyc-documents",
+        "notifications",
+      ].includes(path) ||
+        new RegExp(`^(?:vehicles/${id}/reviews|bookings/${id}/review|kyc-documents/${id}/images/(?:front|back))$`).test(path);
     case "POST":
-      return ["auth/login", "auth/register", "auth/logout", "car-models", "features"].includes(path);
+      return [
+        "auth/login",
+        "auth/admin/login",
+        "auth/google",
+        "auth/register",
+        "auth/logout",
+        "car-models",
+        "features",
+        "users/me/kyc-documents",
+      ].includes(path) || new RegExp(`^bookings/${id}/reviews$`).test(path);
+    case "PATCH":
+      return new RegExp(`^(?:admin/users/${id}/status|admin/kyc-documents/${id}/review|notifications/${id}/read|notifications/read-all)$`).test(path);
     case "PUT":
     case "DELETE":
-      return /^(?:car-models|features)\/[1-9]\d*$/.test(path);
+      return new RegExp(`^(?:car-models|features)/${id}$`).test(path);
     default:
       return false;
   }
@@ -27,6 +49,7 @@ function isAllowed(path: string, method: string) {
 async function handleRequest(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const path = (await context.params).path.join("/");
   const { method } = request;
+  const id = "[1-9]\\d*";
   if (!isAllowed(path, method)) return errorResponse("API không tồn tại.", 404);
 
   if (method !== "GET") {
@@ -52,24 +75,32 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
   }
 
   const headers = new Headers({ Accept: "application/json" });
-  const requiresSession = path === "auth/me" ||
-    (method !== "GET" && !path.startsWith("auth/"));
+  const publicGet = method === "GET" && (
+    ["health", "car-models", "features"].includes(path) ||
+    new RegExp(`^vehicles/${id}/reviews$`).test(path)
+  );
+  const publicAuth = path.startsWith("auth/") && path !== "auth/me" && path !== "auth/logout";
+  const requiresSession = !publicGet && !publicAuth;
   if (requiresSession) {
     const token = request.cookies.get(SESSION_COOKIE)?.value;
     if (!token) return errorResponse("Vui lòng đăng nhập để tiếp tục.", 401);
     headers.set("Authorization", "Bearer " + token);
   }
 
-  let body: string | undefined;
-  if (method === "POST" || method === "PUT") {
+  let body: BodyInit | undefined;
+  if (method === "POST" || method === "PUT" || method === "PATCH") {
     const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
-    if (contentType !== "application/json") return errorResponse("Dữ liệu phải ở dạng JSON.", 415);
-    headers.set("Content-Type", "application/json");
-    body = await request.text();
+    if (contentType === "multipart/form-data" && path === "users/me/kyc-documents") {
+      body = await request.formData();
+    } else {
+      if (contentType !== "application/json") return errorResponse("Dữ liệu phải ở dạng JSON.", 415);
+      headers.set("Content-Type", "application/json");
+      body = await request.text();
+    }
   }
 
   try {
-    const upstream = await fetch(API_BASE_URL + "/" + path, {
+    const upstream = await fetch(API_BASE_URL + "/" + path + request.nextUrl.search, {
       method,
       headers,
       body,
@@ -78,7 +109,8 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
       signal: AbortSignal.timeout(10000),
     });
 
-    if (path === "auth/login" && upstream.ok) {
+    const isSessionLogin = path === "auth/login" || path === "auth/admin/login" || path === "auth/google";
+    if (isSessionLogin && upstream.ok) {
       const { accessToken, user }: { accessToken: string; user: User } = await upstream.json();
       if (!accessToken || !user) return errorResponse("Phản hồi đăng nhập không hợp lệ.", 502);
 
@@ -96,5 +128,5 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
   }
 }
 
-export { handleRequest as GET, handleRequest as POST, handleRequest as PUT, handleRequest as DELETE };
+export { handleRequest as GET, handleRequest as POST, handleRequest as PUT, handleRequest as PATCH, handleRequest as DELETE };
 

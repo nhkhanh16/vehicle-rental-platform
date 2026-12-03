@@ -2,14 +2,14 @@
 
 import SignInRequired from "@/components/auth/SignInRequired";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
-import { readMockImage } from "@/utils/mockImage";
 import { vietnamInputTime } from "@/utils/rentalTime";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { FileCheck2, ShieldCheck, Upload } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useToast } from "@/components/providers/ToastProvider";
 import { getDocumentsByUser, submitKycDocument } from "@/services/authService";
-import type { DocType, User } from "@/types/rental";
+import { DEMO_MODE } from "@/services/demoMode";
+import type { DocType, User, UserDocument } from "@/types/rental";
 import {
   DOC_TYPE_LABELS,
   VERIFICATION_STATUS_META,
@@ -30,26 +30,42 @@ function Profile({ user }: { user: User }) {
   const [docNumber, setDocNumber] = useState("");
   const [expiryDate, setExpiryDate] = useState("");
   const [today] = useState(() => vietnamInputTime(Date.now()).slice(0, 10));
+  const [docs, setDocs] = useState<UserDocument[]>([]);
+  const [documentsError, setDocumentsError] = useState("");
 
-  const docs = getDocumentsByUser(user.id);
   const canSubmit = user.role === "RENTER" || user.role === "HOST";
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getDocumentsByUser(user.id, controller.signal)
+      .then(setDocs)
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setDocumentsError(error instanceof Error ? error.message : "Không thể tải hồ sơ.");
+        }
+      });
+    return () => controller.abort();
+  }, [user.id]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
     const form = event.currentTarget;
     const data = new FormData(form);
+    const frontImage = data.get("front");
+    const backImage = data.get("back");
+    if (!(frontImage instanceof File) || !(backImage instanceof File)) {
+      showToast("Vui lòng chọn ảnh hai mặt giấy tờ.", "error");
+      return;
+    }
     setSaving(true);
     try {
-      const [frontImageUrl, backImageUrl] = await Promise.all([
-        readMockImage(data.get("front") as File | null),
-        readMockImage(data.get("back") as File | null),
-      ]);
-      await submitKycDocument(user, { docType, docNumber, frontImageUrl, backImageUrl, expiryDate: expiryDate || undefined });
+      await submitKycDocument(user, { docType, docNumber, frontImage, backImage, expiryDate: expiryDate || undefined });
+      setDocs(await getDocumentsByUser(user.id));
       form.reset();
       setDocNumber("");
       setExpiryDate("");
-      showToast("Đã gửi hồ sơ xác minh mô phỏng.");
+      showToast("Đã gửi hồ sơ xác minh.");
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Không thể gửi hồ sơ.", "error");
     } finally {
@@ -90,7 +106,9 @@ function Profile({ user }: { user: User }) {
           <span>Xác minh giấy tờ (CCCD / Bằng lái xe)</span>
         </h2>
 
-        <p className="mt-2 text-sm text-slate-600">Dùng giấy tờ mẫu vì ảnh được lưu trên trình duyệt này.</p>
+        <p className="mt-2 text-sm text-slate-600">
+          {DEMO_MODE ? "Ảnh mẫu chỉ được lưu trên trình duyệt này." : "Ảnh giấy tờ được lưu trong kho riêng và chỉ bạn cùng nhân viên có quyền mới xem được."}
+        </p>
         <fieldset disabled={saving} className="mt-4 grid gap-4 sm:grid-cols-3">
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-500">
@@ -154,6 +172,7 @@ function Profile({ user }: { user: User }) {
 
       {canSubmit && <div className="rounded-2xl border border-slate-200 bg-white p-6">
         <h2 className="text-base font-bold text-slate-900">Hồ sơ đã nộp</h2>
+        {documentsError && <p role="alert" className="mt-2 text-sm text-rose-700">Không tải được hồ sơ. {documentsError}</p>}
         {docs.length === 0 ? (
           <p className="mt-2 text-sm text-slate-500">
             Bạn chưa nộp giấy tờ xác minh nào.

@@ -1,40 +1,59 @@
 import {
-  SEED_BOOKINGS, SEED_CONTRACTS, SEED_DISPUTES, SEED_HANDOVERS,
+  SEED_BOOKINGS, SEED_CONTRACTS, SEED_HANDOVERS,
   SEED_NOTIFICATIONS, SEED_PROMOTIONS, SEED_REVIEWS,
 } from "@/data/seed";
 import type {
   Booking, BookingStatus, DeliveryType, HandoverRecord, HandoverType,
-  IncidentDispute, IncidentType, NotificationItem, Promotion,
-  RentalContract, ResolutionMethod, Review, User, Vehicle,
+  NotificationItem, Promotion, RentalContract, Review, User, Vehicle,
 } from "@/types/rental";
 import { DAY_MS, rentalPeriodError, rentalTime, vietnamInputTime } from "@/utils/rentalTime";
 import { DEMO_MODE } from "./demoMode";
+import { apiRequest } from "./apiClient";
 import { loadFromStorage, saveToStorage, withMockStorageLock } from "./storage";
 import { getVehicleById } from "./vehicleService";
 
 const RENTAL = "rental";
-const HELD_STATUSES: BookingStatus[] = ["PENDING_PAYMENT", "CONFIRMED", "IN_PROGRESS", "DISPUTED"];
+const HELD_STATUSES: BookingStatus[] = ["PENDING_PAYMENT", "CONFIRMED", "IN_PROGRESS"];
 
 interface RentalState {
   bookings: Booking[];
   contracts: RentalContract[];
   handovers: HandoverRecord[];
-  disputes: IncidentDispute[];
   reviews: Review[];
   notifications: NotificationItem[];
   promotions: Promotion[];
 }
 
+type StoredRentalState = Omit<RentalState, "bookings"> & {
+  bookings: (Booking | (Omit<Booking, "status"> & { status: "DISPUTED" }))[];
+  disputes?: { bookingId: number; previousBookingStatus?: "IN_PROGRESS" | "COMPLETED"; resolvedAt?: string }[];
+};
+
 function rentalState(): RentalState {
-  return loadFromStorage(RENTAL, {
+  const { bookings, disputes, notifications, ...state } = loadFromStorage<StoredRentalState>(RENTAL, {
     bookings: DEMO_MODE ? SEED_BOOKINGS : [],
     contracts: DEMO_MODE ? SEED_CONTRACTS : [],
     handovers: DEMO_MODE ? SEED_HANDOVERS : [],
-    disputes: DEMO_MODE ? SEED_DISPUTES : [],
     reviews: SEED_REVIEWS,
     notifications: DEMO_MODE ? SEED_NOTIFICATIONS : [],
     promotions: SEED_PROMOTIONS,
   });
+
+  return {
+    ...state,
+    bookings: bookings.map((booking) => {
+      if (booking.status !== "DISPUTED") return booking;
+      const confirmed = state.handovers.filter((record) => record.bookingId === booking.id &&
+        record.hostConfirmedAt && record.renterConfirmedAt);
+      const previous = disputes?.find((report) => report.bookingId === booking.id && !report.resolvedAt)?.previousBookingStatus;
+      const status = confirmed.some((record) => record.handoverType === "CHECK_OUT") || previous === "COMPLETED"
+        ? "COMPLETED"
+        : previous === "IN_PROGRESS" || confirmed.some((record) => record.handoverType === "CHECK_IN")
+          ? "IN_PROGRESS" : "CONFIRMED";
+      return { ...booking, status };
+    }),
+    notifications: notifications.filter((item) => item.type !== "DISPUTE"),
+  };
 }
 
 async function transact<T>(change: (state: RentalState) => T): Promise<T> {
@@ -44,7 +63,6 @@ async function transact<T>(change: (state: RentalState) => T): Promise<T> {
       bookings: [...existing.bookings],
       contracts: [...existing.contracts],
       handovers: [...existing.handovers],
-      disputes: [...existing.disputes],
       reviews: [...existing.reviews],
       notifications: [...existing.notifications],
       promotions: [...existing.promotions],
@@ -68,12 +86,6 @@ function notify(state: RentalState, userId: number, booking: Booking, type: stri
     content: booking.bookingCode + " · " + booking.vehicleTitle,
     isRead: false, createdAt: new Date().toISOString(),
   });
-}
-
-function assertStaff(user: User) {
-  if ((user.role !== "ADMIN" && user.role !== "STAFF") || user.status !== "ACTIVE") {
-    throw new Error("Bạn không có quyền thực hiện thao tác này.");
-  }
 }
 
 function assertAdmin(user: User) {
@@ -292,7 +304,6 @@ export function getBookingDetails(id: number, user: User) {
     booking,
     contract: state.contracts.find((entry) => entry.bookingId === id),
     handovers: state.handovers.filter((entry) => entry.bookingId === id),
-    disputes: state.disputes.filter((entry) => entry.bookingId === id),
     review: state.reviews.find((entry) => entry.bookingId === id && entry.vehicleId === booking.vehicleId),
   };
 }
@@ -363,53 +374,18 @@ export function confirmHandover(id: number, user: User, recordId: number) {
   });
 }
 
-export function getDisputes(): IncidentDispute[] {
-  return rentalState().disputes;
-}
-
-export function createDispute(id: number, user: User, input: {
-  incidentType: IncidentType; description: string; proposedAmount: number;
-}) {
-  return transact((state) => {
-    const { booking, index } = ownedBooking(state, id, user);
-    const description = input.description.trim();
-    if ((booking.status !== "IN_PROGRESS" && booking.status !== "COMPLETED") ||
-      state.disputes.some((entry) => entry.bookingId === id && !entry.resolvedAt) ||
-      !description || !Number.isInteger(input.proposedAmount) || input.proposedAmount < 0) {
-      throw new Error("Không thể gửi báo cáo cho đơn này. Hãy kiểm tra nội dung và số tiền.");
-    }
-    state.disputes.unshift({ ...input, description, id: nextId(state.disputes), bookingId: id,
-      bookingCode: booking.bookingCode, reportedByName: user.fullName, previousBookingStatus: booking.status,
-      hostConfirmed: false, renterConfirmed: false, createdAt: new Date().toISOString() });
-    state.bookings[index] = { ...booking, status: "DISPUTED" };
-  });
-}
-
-export function resolveDispute(user: User, id: number, method: ResolutionMethod, agreedAmount: number) {
-  assertStaff(user);
-  return transact((state) => {
-    const index = state.disputes.findIndex((entry) => entry.id === id);
-    const dispute = state.disputes[index];
-    if (!dispute || dispute.resolvedAt || !Number.isInteger(agreedAmount) || agreedAmount < 0) {
-      throw new Error("Báo cáo hoặc số tiền xử lý không hợp lệ.");
-    }
-    state.disputes[index] = { ...dispute, resolutionMethod: method, agreedAmount, resolvedAt: new Date().toISOString() };
-    const bookingIndex = state.bookings.findIndex((entry) => entry.id === dispute.bookingId);
-    const booking = state.bookings[bookingIndex];
-    if (booking?.status === "DISPUTED") {
-      state.bookings[bookingIndex] = { ...booking, status: dispute.previousBookingStatus ?? "COMPLETED" };
-      notify(state, booking.hostId, booking, "DISPUTE", "Báo cáo sự cố đã được xử lý");
-      notify(state, booking.renterId, booking, "DISPUTE", "Báo cáo sự cố đã được xử lý");
-    }
-    return state.disputes;
-  });
-}
-
-export function getReviewsByVehicleId(vehicleId: number): Review[] {
+export async function getReviewsByVehicleId(vehicleId: number, signal?: AbortSignal): Promise<Review[]> {
+  if (!DEMO_MODE) return apiRequest<Review[]>(`/vehicles/${vehicleId}/reviews`, { signal });
   return rentalState().reviews.filter((review) => review.vehicleId === vehicleId);
 }
 
-export function createReview(id: number, user: User, rating: number, comment: string) {
+export async function createReview(id: number, user: User, rating: number, comment: string): Promise<Review | void> {
+  if (!DEMO_MODE) {
+    return apiRequest<Review>(`/bookings/${id}/reviews`, {
+      method: "POST",
+      body: JSON.stringify({ rating, comment }),
+    });
+  }
   return transact((state) => {
     const { booking, role } = ownedBooking(state, id, user);
     if (role !== "RENTER" || booking.status !== "COMPLETED" ||
@@ -421,11 +397,19 @@ export function createReview(id: number, user: User, rating: number, comment: st
   });
 }
 
-export function getNotifications(userId: number): NotificationItem[] {
+export async function getNotifications(userId: number, signal?: AbortSignal): Promise<NotificationItem[]> {
+  if (!DEMO_MODE) return apiRequest<NotificationItem[]>("/notifications", { signal });
   return rentalState().notifications.filter((item) => item.userId === userId);
 }
 
-export function markNotificationsRead(userId: number, id?: number) {
+export async function markNotificationsRead(userId: number, id?: number): Promise<void> {
+  if (!DEMO_MODE) {
+    await apiRequest<void>(id === undefined ? "/notifications/read-all" : `/notifications/${id}/read`, {
+      method: "PATCH",
+      body: JSON.stringify({}),
+    });
+    return;
+  }
   return transact((state) => {
     state.notifications = state.notifications.map((item) => item.userId === userId && (id === undefined || item.id === id)
       ? { ...item, isRead: true } : item);

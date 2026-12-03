@@ -9,13 +9,12 @@ import { useAuth } from "@/components/providers/AuthProvider";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { useToast } from "@/components/providers/ToastProvider";
 import {
-  canCancelBooking, cancelBooking, confirmHandover, createDispute, createReview,
+  canCancelBooking, cancelBooking, confirmHandover, createReview,
   getBookingDetails, getBookingRole, getHandoverType, saveHandover, signContract,
 } from "@/services/bookingService";
-import type { IncidentType, User } from "@/types/rental";
+import type { User } from "@/types/rental";
 import {
-  BOOKING_STATUS_META, CONTRACT_STATUS_LABELS, INCIDENT_TYPE_LABELS,
-  RESOLUTION_LABELS, formatDateTime, formatVND,
+  BOOKING_STATUS_META, CONTRACT_STATUS_LABELS, formatDateTime, formatVND,
 } from "@/utils/format";
 
 const inputClass = "w-full rounded-xl border border-slate-300 px-3 py-2 text-sm";
@@ -46,19 +45,17 @@ function BookingDetailContent() {
 }
 
 function BookingManager({ user, detail }: { user: User; detail: NonNullable<ReturnType<typeof getBookingDetails>> }) {
-  const { booking, contract, handovers, disputes, review } = detail;
+  const { booking, contract, handovers, review } = detail;
   const role = getBookingRole(booking, user);
   const { showToast } = useToast();
+  const [currentReview, setCurrentReview] = useState(review);
   const [updating, setUpdating] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
-  const [showDispute, setShowDispute] = useState(false);
   const statusMeta = BOOKING_STATUS_META[booking.status];
   const nextHandover = getHandoverType(booking, contract);
   const pendingHandover = handovers.find((record) => record.handoverType === nextHandover);
   const canSign = booking.status === "CONFIRMED" && contract &&
     !(role === "HOST" ? contract.hostConfirmedAt : contract.renterConfirmedAt);
-  const canReport = booking.status === "IN_PROGRESS" || booking.status === "COMPLETED";
-
   async function run(action: () => Promise<unknown>, message: string) {
     if (updating) return;
     setUpdating(true);
@@ -66,7 +63,6 @@ function BookingManager({ user, detail }: { user: User; detail: NonNullable<Retu
       await action();
       showToast(message);
       setConfirmCancel(false);
-      setShowDispute(false);
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Không thể cập nhật chuyến đi.", "error");
     } finally {
@@ -86,20 +82,13 @@ function BookingManager({ user, detail }: { user: User; detail: NonNullable<Retu
     }), "Đã gửi biên bản cho khách thuê xác nhận.");
   }
 
-  function submitDispute(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    void run(() => createDispute(booking.id, user, {
-      incidentType: form.get("incident") as IncidentType,
-      description: String(form.get("description")),
-      proposedAmount: Number(form.get("amount")),
-    }), "Đã gửi báo cáo sự cố.");
-  }
-
   function submitReview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    void run(() => createReview(booking.id, user, Number(form.get("rating")), String(form.get("comment"))),
+    void run(async () => {
+      const created = await createReview(booking.id, user, Number(form.get("rating")), String(form.get("comment")));
+      setCurrentReview(created ?? getBookingDetails(booking.id, user)?.review ?? undefined);
+    },
       "Đã gửi đánh giá chuyến đi.");
   }
 
@@ -177,29 +166,8 @@ function BookingManager({ user, detail }: { user: User; detail: NonNullable<Retu
           ) : <p className="text-sm text-slate-600">Chờ chủ xe lập biên bản.</p>)}
         </Section>
 
-        {(canReport || disputes.length > 0) && <Section title="Báo cáo sự cố">
-          {disputes.map((entry) => (
-            <div key={entry.id} className="space-y-1 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
-              <p className="font-semibold">{INCIDENT_TYPE_LABELS[entry.incidentType]}</p>
-              <p>{entry.description}</p>
-              <p>{entry.resolutionMethod ? `${RESOLUTION_LABELS[entry.resolutionMethod]} · ${formatVND(entry.agreedAmount ?? 0)}` : "Chờ bộ phận hỗ trợ xử lý"}</p>
-            </div>
-          ))}
-          {canReport && (showDispute ? (
-            <form onSubmit={submitDispute} className="space-y-3">
-              <label className="block text-sm">Loại sự cố
-                <select name="incident" className={inputClass}>{Object.entries(INCIDENT_TYPE_LABELS).map(([type, label]) => <option key={type} value={type}>{label}</option>)}</select>
-              </label>
-              <label className="block text-sm">Số tiền đề xuất (₫)<input className={inputClass} name="amount" type="number" min={0} defaultValue={0} required /></label>
-              <label className="block text-sm">Mô tả<textarea className={inputClass} name="description" rows={3} required maxLength={1000} /></label>
-              <div className="flex gap-3"><button type="submit" className={buttonClass} disabled={updating}>Gửi báo cáo</button>
-                <button type="button" disabled={updating} onClick={() => setShowDispute(false)} className="text-sm text-slate-700">Hủy</button></div>
-            </form>
-          ) : <button type="button" className={buttonClass} disabled={updating} onClick={() => setShowDispute(true)}>Báo cáo sự cố</button>)}
-        </Section>}
-
         {(review || (booking.status === "COMPLETED" && role === "RENTER")) && <Section title="Đánh giá chuyến đi">
-          {review ? <div className="text-sm text-slate-700"><p className="font-semibold">{review.rating}/5 sao</p><p>{review.comment}</p></div> : (
+          {currentReview ? <div className="text-sm text-slate-700"><p className="font-semibold">{currentReview.rating}/5 sao</p><p>{currentReview.comment}</p></div> : (
             <form onSubmit={submitReview} className="space-y-3">
               <label className="block text-sm">Điểm đánh giá
                 <select name="rating" className={inputClass} defaultValue={5}>{[5, 4, 3, 2, 1].map((rating) => <option key={rating} value={rating}>{rating} sao</option>)}</select>

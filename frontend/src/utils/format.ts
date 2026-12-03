@@ -4,8 +4,6 @@ import {
   BookingStatus,
   ContractStatus,
   DocType,
-  IncidentType,
-  ResolutionMethod,
   VehicleStatus,
   VerificationStatus,
 } from "@/types/rental";
@@ -75,10 +73,6 @@ export const BOOKING_STATUS_META: Record<
     label: "Đã hủy",
     className: "bg-rose-50 text-rose-700 border border-rose-200",
   },
-  DISPUTED: {
-    label: "Đang xử lý sự cố",
-    className: "bg-orange-50 text-orange-700 border border-orange-200",
-  },
 };
 
 export const VEHICLE_STATUS_META: Record<
@@ -135,16 +129,4 @@ export const CONTRACT_STATUS_LABELS: Record<ContractStatus, string> = {
 export const DOC_TYPE_LABELS: Record<DocType, string> = {
   CITIZEN_ID: "Căn cước công dân",
   DRIVER_LICENSE: "Giấy phép lái xe",
-};
-
-export const INCIDENT_TYPE_LABELS: Record<IncidentType, string> = {
-  DAMAGE: "Hư hỏng / Va quẹt",
-  TRAFFIC_FINE: "Phạt nguội",
-  LATE_RETURN: "Trả xe trễ",
-};
-
-export const RESOLUTION_LABELS: Record<ResolutionMethod, string> = {
-  SELF_SETTLED: "Hai bên tự thỏa thuận",
-  INSURANCE: "Chuyển bảo hiểm",
-  UNRESOLVED_REPORT: "Lập biên bản chưa thống nhất",
 };

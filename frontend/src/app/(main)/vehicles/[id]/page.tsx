@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import {
   ArrowLeft,
   Fuel,
@@ -22,7 +22,7 @@ import {
   getReviewsByVehicleId,
 } from "@/services/bookingService";
 import { getVehicleById } from "@/services/vehicleService";
-import type { DeliveryType } from "@/types/rental";
+import type { DeliveryType, Review } from "@/types/rental";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { defaultRentalTimes } from "@/utils/rentalTime";
 import {
@@ -43,12 +43,25 @@ function VehicleDetailContent() {
 function VehicleDetail({ id, searchParams }: { id: number; searchParams: URLSearchParams }) {
   const router = useRouter();
   const vehicle = getVehicleById(id);
-  const reviews = getReviewsByVehicleId(id);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviewsError, setReviewsError] = useState("");
   const [defaults] = useState(defaultRentalTimes);
   const [activeImgIdx, setActiveImgIdx] = useState(0);
   const [pickupTime, setPickupTime] = useState(searchParams.get("pickup") || defaults.pickup);
   const [returnTime, setReturnTime] = useState(searchParams.get("return") || defaults.return);
   const [deliveryType, setDeliveryType] = useState<DeliveryType>("SELF_PICKUP");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getReviewsByVehicleId(id, controller.signal)
+      .then(setReviews)
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setReviewsError(error instanceof Error ? error.message : "Không thể tải đánh giá.");
+        }
+      });
+    return () => controller.abort();
+  }, [id]);
 
   if (!vehicle || vehicle.status !== "ACTIVE") {
     return (
@@ -267,6 +280,7 @@ function VehicleDetail({ id, searchParams }: { id: number; searchParams: URLSear
               <h3 className="text-sm font-semibold text-slate-900">
                 Đánh giá từ khách thuê ({reviews.length})
               </h3>
+              {reviewsError && <p role="alert" className="mt-2 text-sm text-rose-700">Không tải được đánh giá. {reviewsError}</p>}
               {reviews.length === 0 ? (
                 <p className="mt-2 text-sm text-slate-500">
                   Chưa có đánh giá nào cho xe này.
