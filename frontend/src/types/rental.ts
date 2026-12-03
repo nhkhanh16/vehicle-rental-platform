@@ -66,6 +66,7 @@ export interface VehicleAvailabilityBlock {
   id: number;
   start: string;
   end: string;
+  reason?: string;
 }
 
 export interface Vehicle {
@@ -80,11 +81,13 @@ export interface Vehicle {
   seats: number;
   transmission: TransmissionType;
   fuelType: FuelType;
-  licensePlate: string;
+  licensePlate?: string;
   manufactureYear: number;
   color: string;
   description: string;
-  addressText: string;
+  addressText?: string;
+  lat?: number;
+  lng?: number;
   district: string;
   city: string;
   currentOdo: number;
@@ -93,8 +96,8 @@ export interface Vehicle {
   images: VehicleImage[];
   featureNames: string[];
   pricing: VehiclePricingRule;
-  ratingAvg: number;
-  tripCount: number;
+  ratingAvg?: number;
+  tripCount?: number;
   availabilityBlocks?: VehicleAvailabilityBlock[];
 }
 
@@ -132,6 +135,7 @@ export interface Booking {
   vehicleTitle: string;
   vehicleImage: string;
   licensePlate: string;
+  pickupAddress?: string;
   pickupTime: string;
   returnTime: string;
   deliveryType: DeliveryType;

@@ -19,12 +19,23 @@ function isAllowed(path: string, method: string) {
         "health",
         "car-models",
         "features",
+        "vehicles",
+        "host/vehicles",
+        "admin/vehicles",
+        "bookings",
+        "host/bookings",
         "users/me/kyc-documents",
         "admin/users",
         "admin/kyc-documents",
         "notifications",
       ].includes(path) ||
-        new RegExp(`^(?:vehicles/${id}/reviews|bookings/${id}/review|kyc-documents/${id}/images/(?:front|back))$`).test(path);
+        new RegExp(`^(?:vehicles/${id}(?:/availability|/reviews)?|host/vehicles/${id}(?:/availability-blocks)?|admin/vehicles/${id}|bookings/${id}(?:/contract|/handovers|/review)?|host/bookings/${id}|kyc-documents/${id}/images/(?:front|back))$`).test(path);
+    case "PATCH":
+      return new RegExp(`^(?:admin/users/${id}/status|admin/kyc-documents/${id}/review|admin/vehicles/${id}/review|host/vehicles/${id}/status|notifications/${id}/read|notifications/read-all)$`).test(path);
+    case "PUT":
+      return new RegExp(`^(?:(?:car-models|features|host/vehicles)/${id})$`).test(path);
+    case "DELETE":
+      return new RegExp(`^(?:(?:car-models|features)/${id}|host/vehicles/${id}/availability-blocks/${id})$`).test(path);
     case "POST":
       return [
         "auth/login",
@@ -35,12 +46,11 @@ function isAllowed(path: string, method: string) {
         "car-models",
         "features",
         "users/me/kyc-documents",
-      ].includes(path) || new RegExp(`^bookings/${id}/reviews$`).test(path);
-    case "PATCH":
-      return new RegExp(`^(?:admin/users/${id}/status|admin/kyc-documents/${id}/review|notifications/${id}/read|notifications/read-all)$`).test(path);
-    case "PUT":
-    case "DELETE":
-      return new RegExp(`^(?:car-models|features)/${id}$`).test(path);
+        "bookings/quote",
+        "bookings",
+        "host/vehicles",
+      ].includes(path) ||
+        new RegExp(`^(?:bookings/${id}/(?:cancel|contract|contract/sign|handovers|handovers/${id}/confirm|reviews)|host/vehicles/${id}/availability-blocks)$`).test(path);
     default:
       return false;
   }
@@ -76,11 +86,12 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
 
   const headers = new Headers({ Accept: "application/json" });
   const publicGet = method === "GET" && (
-    ["health", "car-models", "features"].includes(path) ||
-    new RegExp(`^vehicles/${id}/reviews$`).test(path)
+    ["health", "car-models", "features", "vehicles"].includes(path) ||
+    new RegExp(`^vehicles/${id}(?:/availability|/reviews)?$`).test(path)
   );
+  const publicPost = method === "POST" && path === "bookings/quote";
   const publicAuth = path.startsWith("auth/") && path !== "auth/me" && path !== "auth/logout";
-  const requiresSession = !publicGet && !publicAuth;
+  const requiresSession = !publicGet && !publicPost && !publicAuth;
   if (requiresSession) {
     const token = request.cookies.get(SESSION_COOKIE)?.value;
     if (!token) return errorResponse("Vui lòng đăng nhập để tiếp tục.", 401);
@@ -90,7 +101,11 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
   let body: BodyInit | undefined;
   if (method === "POST" || method === "PUT" || method === "PATCH") {
     const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
-    if (contentType === "multipart/form-data" && path === "users/me/kyc-documents") {
+    const bodylessAction = method === "POST" && !contentType &&
+      new RegExp(`^bookings/${id}/(?:cancel|contract/sign|handovers/${id}/confirm)$`).test(path);
+    if (bodylessAction) {
+      body = undefined;
+    } else if (contentType === "multipart/form-data" && path === "users/me/kyc-documents") {
       body = await request.formData();
     } else {
       if (contentType !== "application/json") return errorResponse("Dữ liệu phải ở dạng JSON.", 415);

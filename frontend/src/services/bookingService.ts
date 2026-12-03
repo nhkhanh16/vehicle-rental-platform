@@ -3,14 +3,14 @@ import {
   SEED_NOTIFICATIONS, SEED_PROMOTIONS, SEED_REVIEWS,
 } from "@/data/seed";
 import type {
-  Booking, BookingStatus, DeliveryType, HandoverRecord, HandoverType,
+  Booking, BookingStatus, CollateralType, DeliveryType, HandoverRecord, HandoverType,
   NotificationItem, Promotion, RentalContract, Review, User, Vehicle,
 } from "@/types/rental";
 import { DAY_MS, rentalPeriodError, rentalTime, vietnamInputTime } from "@/utils/rentalTime";
 import { DEMO_MODE } from "./demoMode";
-import { apiRequest } from "./apiClient";
+import { ApiError, apiRequest } from "./apiClient";
 import { loadFromStorage, saveToStorage, withMockStorageLock } from "./storage";
-import { getVehicleById } from "./vehicleService";
+import { getAllVehicles } from "./vehicleService";
 
 const RENTAL = "rental";
 const HELD_STATUSES: BookingStatus[] = ["PENDING_PAYMENT", "CONFIRMED", "IN_PROGRESS"];
@@ -185,6 +185,139 @@ export function calculateBookingPrice(params: PricingInput, promotions = getProm
     totalAmount, onlineHoldAmount, directPayAmount: totalAmount - onlineHoldAmount, promoError };
 }
 
+interface BookingPriceApiDto {
+  days: number;
+  rentalSubtotal: number;
+  weekendSurcharge: number;
+  deliveryFee: number;
+  discountAmount: number;
+  platformFee: number;
+  totalAmount: number;
+  onlineHoldAmount: number;
+  directPayAmount: number;
+}
+
+interface BookingApiDto {
+  id: number;
+  bookingCode: string;
+  renterId: number;
+  vehicleId: number;
+  vehicleTitle: string;
+  pickupTime: string;
+  returnTime: string;
+  deliveryType: DeliveryType;
+  status: BookingStatus;
+  price: BookingPriceApiDto;
+  createdAt: string;
+  renterName: string;
+  hostId: number;
+  hostName: string;
+  licensePlate?: string | null;
+  pickupAddress?: string | null;
+}
+
+interface ContractApiDto extends Omit<RentalContract, "hostConfirmedAt" | "renterConfirmedAt"> {
+  hostConfirmedAt?: string | null;
+  renterConfirmedAt?: string | null;
+}
+
+interface HandoverApiDto extends Omit<HandoverRecord, "handoverType" | "hostConfirmedAt" | "renterConfirmedAt"> {
+  type: HandoverType;
+  hostConfirmedAt?: string | null;
+  renterConfirmedAt?: string | null;
+}
+
+function mapBooking(dto: BookingApiDto): Booking {
+  if (!dto.price) throw new Error("Phản hồi đơn thuê không có thông tin giá.");
+  return {
+    id: dto.id,
+    bookingCode: dto.bookingCode,
+    renterId: dto.renterId,
+    renterName: dto.renterName,
+    hostId: dto.hostId,
+    hostName: dto.hostName,
+    vehicleId: dto.vehicleId,
+    vehicleTitle: dto.vehicleTitle,
+    vehicleImage: "",
+    licensePlate: dto.licensePlate ?? "",
+    pickupAddress: dto.pickupAddress ?? undefined,
+    pickupTime: dto.pickupTime,
+    returnTime: dto.returnTime,
+    deliveryType: dto.deliveryType,
+    rentalSubtotal: Number(dto.price.rentalSubtotal),
+    weekendSurcharge: Number(dto.price.weekendSurcharge),
+    deliveryFee: Number(dto.price.deliveryFee),
+    discountAmount: Number(dto.price.discountAmount),
+    platformFee: Number(dto.price.platformFee),
+    totalAmount: Number(dto.price.totalAmount),
+    onlineHoldAmount: Number(dto.price.onlineHoldAmount),
+    directPayAmount: Number(dto.price.directPayAmount),
+    status: dto.status,
+    createdAt: dto.createdAt,
+  };
+}
+
+function mapContract(dto: ContractApiDto): RentalContract {
+  return {
+    ...dto,
+    hostConfirmedAt: dto.hostConfirmedAt ?? undefined,
+    renterConfirmedAt: dto.renterConfirmedAt ?? undefined,
+  };
+}
+
+function mapHandover(dto: HandoverApiDto): HandoverRecord {
+  return {
+    id: dto.id,
+    bookingId: dto.bookingId,
+    handoverType: dto.type,
+    odoReading: dto.odoReading,
+    fuelLevelPct: dto.fuelLevelPct,
+    conditionNotes: dto.conditionNotes,
+    hostConfirmedAt: dto.hostConfirmedAt ?? undefined,
+    renterConfirmedAt: dto.renterConfirmedAt ?? undefined,
+    createdAt: dto.createdAt,
+  };
+}
+
+async function optionalApiRequest<T>(path: string, options?: RequestInit): Promise<T | undefined> {
+  try {
+    return await apiRequest<T>(path, options);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return undefined;
+    throw error;
+  }
+}
+
+export async function getBookingQuote(
+  vehicle: Vehicle,
+  pickupTime: string,
+  returnTime: string,
+  deliveryType: DeliveryType,
+  promoCode?: string,
+  signal?: AbortSignal,
+) {
+  if (DEMO_MODE) {
+    return calculateBookingPrice({ vehicle, pickupTime, returnTime, deliveryType, promoCode });
+  }
+  const quote = await apiRequest<BookingPriceApiDto>("/bookings/quote", {
+    method: "POST",
+    body: JSON.stringify({ vehicleId: vehicle.id, pickupTime, returnTime, deliveryType }),
+    signal,
+  });
+  return {
+    ...quote,
+    rentalSubtotal: Number(quote.rentalSubtotal),
+    weekendSurcharge: Number(quote.weekendSurcharge),
+    deliveryFee: Number(quote.deliveryFee),
+    discountAmount: Number(quote.discountAmount),
+    platformFee: Number(quote.platformFee),
+    totalAmount: Number(quote.totalAmount),
+    onlineHoldAmount: Number(quote.onlineHoldAmount),
+    directPayAmount: Number(quote.directPayAmount),
+    promoError: undefined,
+  };
+}
+
 export function getBookingRole(booking: Booking, user: User | null): "HOST" | "RENTER" | null {
   if (!user || user.status !== "ACTIVE") return null;
   if (user.id === booking.renterId && (user.role === "RENTER" || user.role === "HOST")) return "RENTER";
@@ -192,8 +325,19 @@ export function getBookingRole(booking: Booking, user: User | null): "HOST" | "R
   return null;
 }
 
-export function getUserBookings(user: User): Booking[] {
-  return rentalState().bookings.filter((booking) => getBookingRole(booking, user));
+export async function getUserBookings(user: User, signal?: AbortSignal): Promise<Booking[]> {
+  if (DEMO_MODE) return rentalState().bookings.filter((booking) => getBookingRole(booking, user));
+  const mineRequest = apiRequest<BookingApiDto[]>("/bookings", { signal });
+  const hostRequest = user.role === "HOST"
+    ? apiRequest<BookingApiDto[]>("/host/bookings", { signal })
+    : Promise.resolve([]);
+  const [mine, hosted] = await Promise.all([mineRequest, hostRequest]);
+  const byId = new Map<number, Booking>();
+  for (const dto of [...mine, ...hosted]) {
+    const booking = mapBooking(dto);
+    if (getBookingRole(booking, user)) byId.set(booking.id, booking);
+  }
+  return [...byId.values()].sort((first, second) => rentalTime(second.createdAt) - rentalTime(first.createdAt));
 }
 
 function bookingError(vehicle: Vehicle, pickup: string, dropoff: string, bookings: Booking[]) {
@@ -212,6 +356,10 @@ function bookingError(vehicle: Vehicle, pickup: string, dropoff: string, booking
 }
 
 export function getBookingError(vehicle: Vehicle, pickup: string, dropoff: string) {
+  if (!DEMO_MODE) {
+    if (vehicle.status !== "ACTIVE") return "Xe hiện không mở lịch cho thuê.";
+    return rentalPeriodError(pickup, dropoff);
+  }
   return bookingError(vehicle, pickup, dropoff, rentalState().bookings);
 }
 
@@ -227,8 +375,27 @@ interface CreateBookingInput extends Omit<PricingInput, "vehicle"> {
 }
 
 export async function createBooking(user: User, payload: CreateBookingInput): Promise<Booking> {
+  if (!DEMO_MODE) {
+    if (user.status !== "ACTIVE" || (user.role !== "RENTER" && user.role !== "HOST")) {
+      throw new Error("Tài khoản này không thể đặt xe.");
+    }
+    if (payload.deliveryType !== "SELF_PICKUP") {
+      throw new Error("API đặt xe hiện chỉ hỗ trợ tự nhận xe.");
+    }
+    const booking = await apiRequest<BookingApiDto>("/bookings", {
+      method: "POST",
+      body: JSON.stringify({
+        vehicleId: payload.vehicleId,
+        pickupTime: payload.pickupTime,
+        returnTime: payload.returnTime,
+        deliveryType: payload.deliveryType,
+      }),
+    });
+    return mapBooking(booking);
+  }
+
   return transact((state) => {
-      const vehicle = getVehicleById(payload.vehicleId);
+      const vehicle = getAllVehicles().find((entry) => entry.id === payload.vehicleId);
       if (!vehicle) throw new Error("Không tìm thấy xe.");
       if (user.status !== "ACTIVE" || (user.role !== "RENTER" && user.role !== "HOST") || vehicle.hostId === user.id) {
         throw new Error("Tài khoản này không thể đặt xe này.");
@@ -251,7 +418,7 @@ export async function createBooking(user: User, payload: CreateBookingInput): Pr
         renterId: user.id, renterName: user.fullName, hostId: vehicle.hostId, hostName: vehicle.hostName,
         vehicleId: vehicle.id, vehicleTitle: vehicle.brandName + " " + vehicle.modelName + " (" + vehicle.manufactureYear + ")",
         vehicleImage: vehicle.images.find((image) => image.isPrimary)?.imageUrl ?? vehicle.images[0]?.imageUrl ?? "",
-        licensePlate: vehicle.licensePlate, pickupTime: payload.pickupTime, returnTime: payload.returnTime,
+        licensePlate: vehicle.licensePlate ?? "", pickupTime: payload.pickupTime, returnTime: payload.returnTime,
         deliveryType: payload.deliveryType, deliveryAddress: payload.deliveryType === "DELIVERY" ? address : undefined,
         promotionCode, status: "CONFIRMED", createdAt: new Date().toISOString(),
       };
@@ -278,12 +445,18 @@ function ownedBooking(state: RentalState, id: number, user: User) {
 }
 
 export function canCancelBooking(booking: Booking, user: User) {
-  return getBookingRole(booking, user) === "RENTER" &&
-    (booking.status === "CONFIRMED" || booking.status === "PENDING_PAYMENT") &&
+  const allowedStatus = DEMO_MODE
+    ? booking.status === "CONFIRMED" || booking.status === "PENDING_PAYMENT"
+    : booking.status === "PENDING_PAYMENT";
+  return getBookingRole(booking, user) === "RENTER" && allowedStatus &&
     rentalTime(booking.pickupTime) > Date.now();
 }
 
-export function cancelBooking(id: number, user: User) {
+export async function cancelBooking(id: number, user: User): Promise<void> {
+  if (!DEMO_MODE) {
+    await apiRequest<BookingApiDto>(`/bookings/${id}/cancel`, { method: "POST" });
+    return;
+  }
   return transact((state) => {
     const { index, booking } = ownedBooking(state, id, user);
     if (!canCancelBooking(booking, user)) throw new Error("Đơn này không còn có thể hủy.");
@@ -297,7 +470,44 @@ export function cancelBooking(id: number, user: User) {
   });
 }
 
-export function getBookingDetails(id: number, user: User) {
+export interface BookingDetail {
+  booking: Booking;
+  contract?: RentalContract;
+  handovers: HandoverRecord[];
+  review?: Review;
+}
+
+export async function getBookingDetails(id: number, user: User, signal?: AbortSignal): Promise<BookingDetail | null> {
+  if (!DEMO_MODE) {
+    let bookingDto: BookingApiDto;
+    try {
+      bookingDto = await apiRequest<BookingApiDto>(`/bookings/${id}`, { signal });
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 404) throw error;
+      if (user.role !== "HOST") return null;
+      try {
+        bookingDto = await apiRequest<BookingApiDto>(`/host/bookings/${id}`, { signal });
+      } catch (hostError) {
+        if (hostError instanceof ApiError && hostError.status === 404) return null;
+        throw hostError;
+      }
+    }
+
+    const booking = mapBooking(bookingDto);
+    if (!getBookingRole(booking, user)) return null;
+    const [contractDto, handovers, review] = await Promise.all([
+      optionalApiRequest<ContractApiDto>(`/bookings/${id}/contract`, { signal }),
+      apiRequest<HandoverApiDto[]>(`/bookings/${id}/handovers`, { signal }),
+      optionalApiRequest<Review>(`/bookings/${id}/review`, { signal }),
+    ]);
+    return {
+      booking,
+      contract: contractDto ? mapContract(contractDto) : undefined,
+      handovers: handovers.map(mapHandover),
+      review: review ?? undefined,
+    };
+  }
+
   const state = rentalState();
   const booking = state.bookings.find((entry) => entry.id === id);
   if (!booking || !getBookingRole(booking, user)) return null;
@@ -309,7 +519,37 @@ export function getBookingDetails(id: number, user: User) {
   };
 }
 
-export function signContract(id: number, user: User) {
+export async function createContract(
+  id: number,
+  user: User,
+  collateralType: CollateralType,
+  collateralNote: string,
+): Promise<void> {
+  if (!DEMO_MODE) {
+    await apiRequest<ContractApiDto>(`/bookings/${id}/contract`, {
+      method: "POST",
+      body: JSON.stringify({ collateralType, collateralNote }),
+    });
+    return;
+  }
+  await transact((state) => {
+    const { booking, role } = ownedBooking(state, id, user);
+    if (role !== "HOST" || booking.status !== "CONFIRMED" ||
+      state.contracts.some((contract) => contract.bookingId === id)) {
+      throw new Error("Chỉ chủ xe mới có thể tạo hợp đồng cho đơn đã xác nhận.");
+    }
+    state.contracts.push({
+      id: nextId(state.contracts), bookingId: id, contractCode: "HD-" + id.toString(36).toUpperCase(),
+      collateralType, collateralNote: collateralNote.trim(), status: "DRAFT",
+    });
+  });
+}
+
+export async function signContract(id: number, user: User): Promise<void> {
+  if (!DEMO_MODE) {
+    await apiRequest<ContractApiDto>(`/bookings/${id}/contract/sign`, { method: "POST" });
+    return;
+  }
   return transact((state) => {
     const { booking, role } = ownedBooking(state, id, user);
     const index = state.contracts.findIndex((contract) => contract.bookingId === id);
@@ -339,7 +579,18 @@ export function getHandoverType(booking: Booking, contract?: RentalContract) {
 
 export function saveHandover(id: number, user: User, input: {
   handoverType: HandoverType; odoReading: number; fuelLevelPct: number; conditionNotes: string;
-}) {
+}): Promise<void> {
+  if (!DEMO_MODE) {
+    return apiRequest<HandoverApiDto>(`/bookings/${id}/handovers`, {
+      method: "POST",
+      body: JSON.stringify({
+        type: input.handoverType,
+        odoReading: input.odoReading,
+        fuelLevelPct: input.fuelLevelPct,
+        conditionNotes: input.conditionNotes,
+      }),
+    }).then(() => undefined);
+  }
   return transact((state) => {
     const { booking, role } = ownedBooking(state, id, user);
     const contract = state.contracts.find((entry) => entry.bookingId === id);
@@ -360,7 +611,12 @@ export function saveHandover(id: number, user: User, input: {
   });
 }
 
-export function confirmHandover(id: number, user: User, recordId: number) {
+export function confirmHandover(id: number, user: User, recordId: number): Promise<void> {
+  if (!DEMO_MODE) {
+    return apiRequest<HandoverApiDto>(`/bookings/${id}/handovers/${recordId}/confirm`, {
+      method: "POST",
+    }).then(() => undefined);
+  }
   return transact((state) => {
     const { booking, index, role } = ownedBooking(state, id, user);
     const recordIndex = state.handovers.findIndex((entry) => entry.bookingId === id && entry.id === recordId);

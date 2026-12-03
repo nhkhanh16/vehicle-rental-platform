@@ -2,17 +2,19 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Suspense, useState, type FormEvent, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import SignInRequired from "@/components/auth/SignInRequired";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { useToast } from "@/components/providers/ToastProvider";
 import {
-  canCancelBooking, cancelBooking, confirmHandover, createReview,
+  canCancelBooking, cancelBooking, confirmHandover, createContract, createReview,
   getBookingDetails, getBookingRole, getHandoverType, saveHandover, signContract,
 } from "@/services/bookingService";
+import type { BookingDetail } from "@/services/bookingService";
 import type { User } from "@/types/rental";
+import { DEMO_MODE } from "@/services/demoMode";
 import {
   BOOKING_STATUS_META, CONTRACT_STATUS_LABELS, formatDateTime, formatVND,
 } from "@/utils/format";
@@ -31,10 +33,31 @@ function BookingDetailContent() {
   const { id } = useParams<{ id: string }>();
   const { user, ready } = useAuth();
   const hydrated = useBrowserStorage();
+  const bookingId = Number(id);
+  const requestKey = `${user?.id ?? ""}:${bookingId}`;
+  const [result, setResult] = useState<{ key: string; detail: BookingDetail | null; error?: string }>();
+
+  useEffect(() => {
+    if (!ready || !hydrated || !user || !Number.isSafeInteger(bookingId) || bookingId < 1) return;
+    const controller = new AbortController();
+    getBookingDetails(bookingId, user, controller.signal)
+      .then((detail) => setResult({ key: requestKey, detail }))
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setResult({ key: requestKey, detail: null, error: error instanceof Error ? error.message : "Không tải được chi tiết chuyến đi." });
+        }
+      });
+    return () => controller.abort();
+  }, [bookingId, ready, hydrated, user, requestKey]);
+
+  const loading = Boolean(user && Number.isSafeInteger(bookingId) && bookingId > 0 && result?.key !== requestKey);
+  const detail = result?.key === requestKey ? result.detail : null;
 
   if (!ready || !hydrated) return <p className="p-8 text-center" role="status">Đang tải chi tiết chuyến đi...</p>;
   if (!user) return <SignInRequired next={`/bookings/${id}`} />;
-  const detail = getBookingDetails(Number(id), user);
+  if (!Number.isSafeInteger(bookingId) || bookingId < 1) return <p className="p-8 text-center text-sm text-slate-600">Không tìm thấy đơn đặt xe của bạn.</p>;
+  if (loading) return <p className="p-8 text-center" role="status">Đang tải chi tiết chuyến đi...</p>;
+  if (result?.key === requestKey && result.error) return <p className="p-8 text-center text-sm text-rose-700" role="alert">Không tải được chuyến đi: {result.error}</p>;
   if (!detail) return (
     <div className="mx-auto max-w-4xl px-4 py-14 text-center text-sm text-slate-600">
       <p>Không tìm thấy đơn đặt xe của bạn.</p>
@@ -44,8 +67,9 @@ function BookingDetailContent() {
   return <BookingManager key={`${user.id}:${id}`} user={user} detail={detail} />;
 }
 
-function BookingManager({ user, detail }: { user: User; detail: NonNullable<ReturnType<typeof getBookingDetails>> }) {
-  const { booking, contract, handovers, review } = detail;
+function BookingManager({ user, detail }: { user: User; detail: BookingDetail }) {
+  const [currentDetail, setCurrentDetail] = useState(detail);
+  const { booking, contract, handovers, review } = currentDetail;
   const role = getBookingRole(booking, user);
   const { showToast } = useToast();
   const [currentReview, setCurrentReview] = useState(review);
@@ -62,10 +86,21 @@ function BookingManager({ user, detail }: { user: User; detail: NonNullable<Retu
     setUpdating(true);
     try {
       await action();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Không thể cập nhật chuyến đi.", "error");
+      setUpdating(false);
+      return;
+    }
+    try {
+      const updated = await getBookingDetails(booking.id, user);
+      if (updated) {
+        setCurrentDetail(updated);
+        setCurrentReview(updated.review);
+      }
       showToast(message);
       setConfirmCancel(false);
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "Không thể cập nhật chuyến đi.", "error");
+      showToast(`Đã gửi cập nhật nhưng không tải lại được chuyến đi: ${error instanceof Error ? error.message : "lỗi không xác định"}`, "error");
     } finally {
       setUpdating(false);
     }
@@ -87,10 +122,8 @@ function BookingManager({ user, detail }: { user: User; detail: NonNullable<Retu
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     void run(async () => {
-      const created = await createReview(booking.id, user, Number(form.get("rating")), String(form.get("comment")));
-      setCurrentReview(created ?? getBookingDetails(booking.id, user)?.review ?? undefined);
-    },
-      "Đã gửi đánh giá chuyến đi.");
+      await createReview(booking.id, user, Number(form.get("rating")), String(form.get("comment")));
+    }, "Đã gửi đánh giá chuyến đi.");
   }
 
   return (
@@ -105,16 +138,18 @@ function BookingManager({ user, detail }: { user: User; detail: NonNullable<Retu
             <p className="font-mono text-xs text-slate-500">{booking.bookingCode}</p>
             <h1 className="text-xl font-bold text-slate-900">{booking.vehicleTitle}</h1>
             <p className="mt-1 text-sm text-slate-600">{formatDateTime(booking.pickupTime)} → {formatDateTime(booking.returnTime)}</p>
-            <p className="mt-1 text-sm text-slate-600">Biển số {booking.licensePlate} · {role === "HOST" ? booking.renterName : booking.hostName}</p>
+            <p className="mt-1 text-sm text-slate-600">{booking.licensePlate ? `Biển số ${booking.licensePlate} · ` : ""}{role === "HOST" ? booking.renterName : booking.hostName}</p>
             {booking.deliveryAddress && <p className="mt-1 text-sm text-slate-600">Giao xe tại {booking.deliveryAddress}</p>}
+            {booking.pickupAddress && <p className="mt-1 text-sm text-slate-600">Địa chỉ nhận xe: {booking.pickupAddress}</p>}
           </div>
           <span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusMeta.className}`}>{statusMeta.label}</span>
         </div>
         <dl className="mt-4 grid gap-3 border-t border-slate-100 pt-4 text-sm sm:grid-cols-3">
           <div><dt className="text-slate-600">Tổng tiền</dt><dd className="font-bold">{formatVND(booking.totalAmount)}</dd></div>
-          <div><dt className="text-slate-600">Cọc giữ chỗ mô phỏng</dt><dd className="font-bold">{formatVND(booking.onlineHoldAmount)}</dd></div>
-          <div><dt className="text-slate-600">Còn lại khi nhận xe</dt><dd className="font-bold">{formatVND(booking.directPayAmount)}</dd></div>
+          <div><dt className="text-slate-600">{DEMO_MODE ? "Cọc giữ chỗ mô phỏng" : "Tiền cọc theo đơn"}</dt><dd className="font-bold">{formatVND(booking.onlineHoldAmount)}</dd></div>
+          <div><dt className="text-slate-600">{DEMO_MODE ? "Còn lại khi nhận xe" : "Phần còn lại theo đơn"}</dt><dd className="font-bold">{formatVND(booking.directPayAmount)}</dd></div>
         </dl>
+        {!DEMO_MODE && booking.status === "PENDING_PAYMENT" && <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">Đơn đang chờ thanh toán. Tích hợp thanh toán chưa được bật; hợp đồng và bàn giao sẽ khả dụng sau khi đơn được xác nhận.</p>}
         {canCancelBooking(booking, user) && (
           <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
             {confirmCancel ? <>
@@ -137,6 +172,13 @@ function BookingManager({ user, detail }: { user: User; detail: NonNullable<Retu
           </ul>
           {canSign && <button type="button" disabled={updating} className={buttonClass}
             onClick={() => run(() => signContract(booking.id, user), "Đã xác nhận hợp đồng.")}>Ký hợp đồng</button>}
+        </Section>}
+        {!contract && booking.status === "CONFIRMED" && role === "HOST" && <Section title="Hợp đồng thuê xe">
+          <p className="text-sm text-slate-600">Tạo hợp đồng để hai bên ký trước khi giao nhận xe.</p>
+          <button type="button" disabled={updating} className={buttonClass}
+            onClick={() => run(() => createContract(booking.id, user, "MOTORBIKE_AND_REG", "Xe máy và đăng ký xe hoặc tiền mặt theo thỏa thuận."), "Đã tạo hợp đồng.")}>
+            Tạo hợp đồng
+          </button>
         </Section>}
 
         <Section title="Biên bản giao nhận">

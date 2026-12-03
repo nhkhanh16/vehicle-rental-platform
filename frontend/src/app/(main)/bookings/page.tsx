@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Calendar, ChevronRight } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import SignInRequired from "@/components/auth/SignInRequired";
 import { getBookingRole, getUserBookings } from "@/services/bookingService";
+import type { Booking } from "@/types/rental";
 import {
   BOOKING_STATUS_META,
   formatDateTime,
@@ -17,12 +18,30 @@ export default function BookingsPage() {
   const { user, ready } = useAuth();
   const hydrated = useBrowserStorage();
   const [tab, setTab] = useState<"ALL" | "RENTER" | "HOST">("ALL");
+  const [bookingResult, setBookingResult] = useState<{ key: number; bookings: Booking[]; error?: string }>();
+
+  useEffect(() => {
+    if (!ready || !hydrated || !user) return;
+    const controller = new AbortController();
+    getUserBookings(user, controller.signal)
+      .then((bookings) => setBookingResult({ key: user.id, bookings }))
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setBookingResult({ key: user.id, bookings: [], error: error instanceof Error ? error.message : "Không tải được chuyến đi." });
+        }
+      });
+    return () => controller.abort();
+  }, [ready, hydrated, user]);
+
+  const loading = !ready || !hydrated || Boolean(user && bookingResult?.key !== user.id);
+  const loadError = user && bookingResult?.key === user.id ? bookingResult.error : "";
+  const bookings = user && bookingResult?.key === user.id ? bookingResult.bookings : [];
 
   if (!ready || !hydrated) return <p className="p-8 text-center" role="status">Đang tải chuyến đi...</p>;
   if (!user) return <SignInRequired next="/bookings" />;
   const tabs = user.role === "HOST" ? (["ALL", "RENTER", "HOST"] as const) : (["ALL"] as const);
   const activeTab = user.role === "HOST" ? tab : "ALL";
-  const filtered = getUserBookings(user).filter((booking) => activeTab === "ALL" || getBookingRole(booking, user) === activeTab);
+  const filtered = bookings.filter((booking) => activeTab === "ALL" || getBookingRole(booking, user) === activeTab);
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
@@ -60,7 +79,11 @@ export default function BookingsPage() {
       </div>
 
       <div className="mt-6 space-y-4">
-        {filtered.length === 0 ? (
+        {loadError ? (
+          <p role="alert" className="rounded-2xl border border-rose-200 bg-white p-8 text-center text-sm text-rose-700">Không tải được chuyến đi: {loadError}</p>
+        ) : loading ? (
+          <p role="status" className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Đang tải chuyến đi...</p>
+        ) : filtered.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
             <p className="text-sm text-slate-500">Chưa có chuyến đi nào.</p>
             <Link

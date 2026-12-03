@@ -1,16 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Car, Plus } from "lucide-react";
 import SignInRequired from "@/components/auth/SignInRequired";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { useToast } from "@/components/providers/ToastProvider";
 import { getCarModels, getFeatures } from "@/services/catalogService";
-import { addAvailabilityBlock, CITIES, getAllVehicles, removeAvailabilityBlock, submitHostVehicle, updateHostVehicleStatus } from "@/services/vehicleService";
+import { addAvailabilityBlock, CITIES, getAvailabilityBlocks, getHostVehicles, removeAvailabilityBlock, submitHostVehicle, updateHostVehicleStatus } from "@/services/vehicleService";
 import type { CarModel, Feature } from "@/types/catalog";
-import type { User, Vehicle } from "@/types/rental";
+import type { User, Vehicle, VehicleAvailabilityBlock } from "@/types/rental";
+import { DEMO_MODE } from "@/services/demoMode";
 import { formatDateTime, formatVND, VEHICLE_STATUS_META } from "@/utils/format";
 import { readMockImage } from "@/utils/mockImage";
 import { rentalTime } from "@/utils/rentalTime";
@@ -36,7 +37,26 @@ export default function HostVehiclesPage() {
 
 function HostVehicleManager({ user }: { user: User }) {
   const [editing, setEditing] = useState<"new" | number | null>(null);
-  const vehicles = getAllVehicles().filter((vehicle) => vehicle.hostId === user.id);
+  const [reloadVersion, setReloadVersion] = useState(0);
+  const [vehicleResult, setVehicleResult] = useState<{ version: number; vehicles: Vehicle[]; error?: string }>();
+
+  const refresh = useCallback(() => setReloadVersion((version) => version + 1), []);
+
+  useEffect(() => {
+    let active = true;
+    getHostVehicles(user)
+      .then((vehicles) => {
+        if (active) setVehicleResult({ version: reloadVersion, vehicles });
+      })
+      .catch((error: unknown) => {
+        if (active) setVehicleResult({ version: reloadVersion, vehicles: [], error: error instanceof Error ? error.message : "Không tải được xe của bạn." });
+      });
+    return () => { active = false; };
+  }, [user, reloadVersion]);
+
+  const loading = vehicleResult?.version !== reloadVersion;
+  const loadError = vehicleResult?.version === reloadVersion ? vehicleResult.error : "";
+  const vehicles = vehicleResult?.version === reloadVersion ? vehicleResult.vehicles : [];
   const existing = vehicles.find((vehicle) => vehicle.id === editing);
 
   return (
@@ -51,16 +71,18 @@ function HostVehicleManager({ user }: { user: User }) {
         </button>}
       </div>
 
-      {editing !== null && <VehicleForm key={editing} user={user} existing={existing} close={() => setEditing(null)} />}
-      {vehicles.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">Bạn chưa có xe nào.</p>}
+      {editing !== null && <VehicleForm key={editing} user={user} existing={existing} close={() => setEditing(null)} onSaved={refresh} />}
+      {loadError && <p role="alert" className="text-sm text-rose-700">{loadError} <button type="button" className="underline" onClick={() => void refresh()}>Thử lại</button></p>}
+      {loading && <p role="status" className="text-sm text-slate-600">Đang tải danh sách xe...</p>}
+      {!loading && !loadError && vehicles.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">Bạn chưa có xe nào.</p>}
       <div className="space-y-4">
-        {vehicles.map((vehicle) => <VehicleListing key={vehicle.id} vehicle={vehicle} user={user} onEdit={() => setEditing(vehicle.id)} />)}
+        {vehicles.map((vehicle) => <VehicleListing key={vehicle.id} vehicle={vehicle} user={user} onEdit={() => setEditing(vehicle.id)} onUpdated={refresh} />)}
       </div>
     </div>
   );
 }
 
-function VehicleForm({ user, existing, close }: { user: User; existing?: Vehicle; close: () => void }) {
+function VehicleForm({ user, existing, close, onSaved }: { user: User; existing?: Vehicle; close: () => void; onSaved: () => void }) {
   const { showToast } = useToast();
   const [catalog, setCatalog] = useState<{ models: CarModel[]; features: Feature[] }>();
   const [catalogError, setCatalogError] = useState("");
@@ -85,10 +107,15 @@ function VehicleForm({ user, existing, close }: { user: User; existing?: Vehicle
     if (!model) { showToast("Hãy chọn dòng xe.", "error"); return; }
     setSaving(true);
     try {
-      const image = data.get("image") as File | null;
-      const images = image?.size || !existing?.images.length
-        ? [{ id: Date.now(), imageUrl: await readMockImage(image), imageCategory: "EXTERIOR" as const, isPrimary: true, sortOrder: 1 }]
-        : existing.images;
+      const image = DEMO_MODE ? data.get("image") as File | null : null;
+      const imageUrl = String(data.get("imageUrl") ?? "").trim();
+      const images = DEMO_MODE
+        ? image?.size || !existing?.images.length
+          ? [{ id: Date.now(), imageUrl: await readMockImage(image), imageCategory: "EXTERIOR" as const, isPrimary: true, sortOrder: 1 }]
+          : existing.images
+        : imageUrl && imageUrl !== existing?.images[0]?.imageUrl
+          ? [{ id: Date.now(), imageUrl, imageCategory: "EXTERIOR" as const, isPrimary: true, sortOrder: 1 }]
+          : existing?.images ?? [];
       const selected = new Set(data.getAll("feature").map(Number));
       await submitHostVehicle(user, {
         modelId: model.id, brandName: model.brandName, modelName: model.modelName, bodyType: model.bodyType,
@@ -97,10 +124,14 @@ function VehicleForm({ user, existing, close }: { user: User; existing?: Vehicle
         city: String(data.get("city")), district: String(data.get("district")), addressText: String(data.get("address")),
         currentOdo: Number(data.get("odo")), description: String(data.get("description")), images,
         featureNames: catalog?.features.filter((feature) => selected.has(feature.id)).map((feature) => feature.name) ?? [],
+        featureIds: [...selected],
+        lat: DEMO_MODE ? existing?.lat : Number(data.get("lat")),
+        lng: DEMO_MODE ? existing?.lng : Number(data.get("lng")),
         pricing: { ...(existing?.pricing ?? defaultPricing), baseDailyPrice: Number(data.get("price")) },
       }, existing?.id);
       showToast("Đã gửi hồ sơ xe chờ duyệt.");
       close();
+      onSaved();
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Không thể lưu hồ sơ xe.", "error");
     } finally {
@@ -130,10 +161,18 @@ function VehicleForm({ user, existing, close }: { user: User; existing?: Vehicle
           </select></label>
           <label>Quận / huyện<input name="district" className={input} defaultValue={existing?.district} maxLength={80} required /></label>
           <label>Địa chỉ nhận xe<input name="address" className={input} defaultValue={existing?.addressText} maxLength={160} required /></label>
+          {!DEMO_MODE && <>
+            <label>Vĩ độ<input name="lat" className={input} type="number" step="any" min={-90} max={90} defaultValue={existing?.lat} required /></label>
+            <label>Kinh độ<input name="lng" className={input} type="number" step="any" min={-180} max={180} defaultValue={existing?.lng} required /></label>
+          </>}
           <label className="sm:col-span-2 lg:col-span-3">Mô tả xe<textarea name="description" className={input} defaultValue={existing?.description} rows={3} maxLength={1000} /></label>
-          <label className="min-w-0 sm:col-span-2 lg:col-span-3">Ảnh xe {existing?.images.length ? "(tùy chọn nếu giữ ảnh cũ)" : ""}
-            <input name="image" className={input} type="file" accept="image/jpeg,image/png,image/webp" required={!existing?.images.length} />
-          </label>
+          {DEMO_MODE
+            ? <label className="min-w-0 sm:col-span-2 lg:col-span-3">Ảnh xe {existing?.images.length ? "(tùy chọn nếu giữ ảnh cũ)" : ""}
+              <input name="image" className={input} type="file" accept="image/jpeg,image/png,image/webp" required={!existing?.images.length} />
+            </label>
+            : <label className="min-w-0 sm:col-span-2 lg:col-span-3">URL ảnh xe {existing?.images.length ? "(để trống để giữ ảnh hiện tại)" : ""}
+              <input name="imageUrl" className={input} type="url" maxLength={500} defaultValue={existing?.images[0]?.imageUrl} required={!existing?.images.length} />
+            </label>}
         </fieldset>
         {catalog.features.length > 0 && <fieldset disabled={saving} className="space-y-2 text-sm">
           <legend className="font-medium">Tiện nghi trên xe</legend>
@@ -151,13 +190,32 @@ function VehicleForm({ user, existing, close }: { user: User; existing?: Vehicle
   </section>;
 }
 
-function VehicleListing({ vehicle, user, onEdit }: { vehicle: Vehicle; user: User; onEdit: () => void }) {
+function VehicleListing({ vehicle, user, onEdit, onUpdated }: { vehicle: Vehicle; user: User; onEdit: () => void; onUpdated: () => void }) {
   const { showToast } = useToast();
   const [showSchedule, setShowSchedule] = useState(false);
   const [working, setWorking] = useState(false);
+  const [blocks, setBlocks] = useState<VehicleAvailabilityBlock[]>(vehicle.availabilityBlocks ?? []);
+  const [blocksError, setBlocksError] = useState("");
+  const [blockReloadVersion, setBlockReloadVersion] = useState(0);
   const [now] = useState(() => Date.now());
   const status = VEHICLE_STATUS_META[vehicle.status];
-  const blocks = (vehicle.availabilityBlocks ?? []).filter((block) => rentalTime(block.end) > now);
+  const activeBlocks = blocks.filter((block) => rentalTime(block.end) > now);
+
+  useEffect(() => {
+    if (!showSchedule) return;
+    let active = true;
+    getAvailabilityBlocks(user, vehicle.id)
+      .then((result) => {
+        if (active) {
+          setBlocks(result);
+          setBlocksError("");
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) setBlocksError(error instanceof Error ? error.message : "Không tải được lịch xe.");
+      });
+    return () => { active = false; };
+  }, [showSchedule, user, vehicle.id, blockReloadVersion]);
 
   async function run(action: () => Promise<unknown>, label: string) {
     if (working) return;
@@ -165,6 +223,7 @@ function VehicleListing({ vehicle, user, onEdit }: { vehicle: Vehicle; user: Use
     try {
       await action();
       showToast(label);
+      await onUpdated();
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Không thể cập nhật xe.", "error");
     } finally {
@@ -179,6 +238,7 @@ function VehicleListing({ vehicle, user, onEdit }: { vehicle: Vehicle; user: Use
     void run(async () => {
       await addAvailabilityBlock(user, vehicle.id, String(data.get("start")), String(data.get("end")));
       form.reset();
+      setBlockReloadVersion((version) => version + 1);
     }, "Đã khóa lịch cho thuê.");
   }
 
@@ -186,7 +246,7 @@ function VehicleListing({ vehicle, user, onEdit }: { vehicle: Vehicle; user: Use
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 className="flex items-center gap-2 font-bold"><Car className="h-4 w-4" />{vehicle.brandName} {vehicle.modelName}</h2>
-        <p className="mt-1 text-sm text-slate-600">{vehicle.licensePlate} · {formatVND(vehicle.pricing.baseDailyPrice)}/ngày</p>
+        <p className="mt-1 text-sm text-slate-600">{vehicle.licensePlate ?? "Chưa có biển số"} · {formatVND(vehicle.pricing.baseDailyPrice)}/ngày</p>
       </div>
       <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${status.className}`}>{status.label}</span>
     </div>
@@ -208,11 +268,15 @@ function VehicleListing({ vehicle, user, onEdit }: { vehicle: Vehicle; user: Use
         <label>Kết thúc<input name="end" type="datetime-local" className={input} required /></label>
         <button type="submit" className={primary} disabled={working}>Khóa lịch</button>
       </form>
-      {blocks.length === 0 && <p className="text-sm text-slate-600">Chưa có khoảng thời gian khóa.</p>}
-      {blocks.map((block) => <div key={block.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-2 text-sm">
+      {blocksError && <p className="text-sm text-rose-700" role="alert">{blocksError}</p>}
+      {activeBlocks.length === 0 && <p className="text-sm text-slate-600">Chưa có khoảng thời gian khóa.</p>}
+      {activeBlocks.map((block) => <div key={block.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-2 text-sm">
         <span>{formatDateTime(block.start)} → {formatDateTime(block.end)}</span>
-        <button type="button" className="font-medium text-emerald-700 underline disabled:opacity-50" disabled={working}
-          onClick={() => run(() => removeAvailabilityBlock(user, vehicle.id, block.id), "Đã mở lại khoảng thời gian.")}>Mở lịch</button>
+        {(DEMO_MODE || block.reason === "HOST_MANUAL") && <button type="button" className="font-medium text-emerald-700 underline disabled:opacity-50" disabled={working}
+          onClick={() => void run(async () => {
+            await removeAvailabilityBlock(user, vehicle.id, block.id);
+            setBlockReloadVersion((version) => version + 1);
+          }, "Đã mở lại khoảng thời gian.")}>Mở lịch</button>}
       </div>)}
     </section>}
   </article>;

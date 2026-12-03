@@ -59,6 +59,27 @@ Tài khoản mẫu đăng nhập bằng số điện thoại và mật khẩu `D
 - Khách thuê chỉ đánh giá được chuyến `COMPLETED`, mỗi chuyến một lần, qua `POST /api/v1/bookings/{id}/reviews`. Đánh giá công khai theo xe tại `GET /api/v1/vehicles/{id}/reviews`.
 - Thông báo theo tài khoản: `GET /api/v1/notifications`, `PATCH /api/v1/notifications/{id}/read`, và `PATCH /api/v1/notifications/read-all`.
 
+## Tiến độ tổng quan
+
+Cập nhật ngày 03/12/2026.
+
+### Đã hoàn thành
+
+- Frontend đã nối API cho KYC, quản lý tài khoản, đánh giá và thông báo.
+- Các luồng tìm kiếm/chi tiết xe, đăng và quản lý xe chủ nhà, kiểm duyệt xe, báo giá/đặt thuê và quản lý chuyến đi hiện gọi API backend khi tắt chế độ demo.
+- Proxy Next.js đã cho phép các route xe, booking, hợp đồng, bàn giao và lịch khóa xe cần thiết.
+- Chế độ demo vẫn giữ dữ liệu localStorage. Trong chế độ API, trang tìm xe kiểm tra lịch qua backend và checkout dùng báo giá do backend trả về.
+- Kiểm tra tĩnh frontend gần nhất: `npm run lint` không có lỗi (còn 6 cảnh báo ảnh `<img>`); `npm run build` thành công. Chưa chạy E2E.
+
+### Còn lại / giới hạn hiện tại
+
+- **Thanh toán:** chưa nối payment sandbox vào frontend. Đơn tạo qua API ở trạng thái `PENDING_PAYMENT`; hợp đồng và bàn giao chỉ khả dụng sau khi đơn được xác nhận. Phần thanh toán để triển khai sau.
+- **Giao xe và khuyến mãi:** API booking hiện chỉ hỗ trợ `SELF_PICKUP`, chưa có API áp mã khuyến mãi. Hai chức năng này chỉ hoạt động trong demo và không được hiển thị như tính năng production.
+- **Ảnh xe:** backend chưa có API upload ảnh. Khi đăng xe ở chế độ API, cần cung cấp URL HTTP(S) ảnh không quá 500 ký tự.
+- **Tọa độ:** form đăng xe yêu cầu nhập vĩ độ/kinh độ thủ công; chưa có bản đồ chọn vị trí.
+- **Thống kê xe:** API xe công khai chưa trả số chuyến và điểm đánh giá tổng hợp, nên frontend hiển thị `—` cho các chỉ số này.
+- **Kiểm tra vận hành:** cần tự chạy backend/frontend và thử các luồng đăng xe, duyệt xe, báo giá, đặt/hủy đơn. Chưa thực hiện kiểm thử thủ công hoặc E2E trong phiên này.
+
 ## Thanh toán cọc mô phỏng
 
 Chế độ `MOCK` tắt mặc định. Đặt `PAYMENT_SIMULATION_ENABLED=true` trong `backend/.env` rồi khởi động lại backend. Dùng [Swagger](http://localhost:8080/swagger-ui/index.html) để thử với dữ liệu lưu trong PostgreSQL.
