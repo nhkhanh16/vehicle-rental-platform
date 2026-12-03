@@ -9,6 +9,7 @@
 *.iml
 out/
 backend/target/
+backend/data/kyc/
 
 ### OS ###
 .DS_Store
