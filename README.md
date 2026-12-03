@@ -64,5 +64,6 @@ VNPay và MoMo sandbox sẽ được tích hợp sau. [Ví dụ dữ liệu gử
 
 ## Flyway
 
-- Khởi động backend để Flyway chạy `V1` tạo bảng và `V2` nạp dữ liệu mẫu. Nếu tự đặt `DEMO_SEED_PASSWORD`, hãy điền trước lần chạy đầu tiên.
-- Khi cần đổi cấu trúc hoặc dữ liệu mẫu, thêm file như `V3__mo_ta_thay_doi.sql` trong [thư mục migration](backend/src/main/resources/db/migration) rồi khởi động lại backend.
+- Khởi động backend để Flyway chạy `V1` tạo schema và `V2` nạp dữ liệu mẫu. Nếu tự đặt `DEMO_SEED_PASSWORD`, hãy điền trước lần chạy đầu tiên.
+- Các migration hiện tại là baseline cho database local/dev mới. Chúng không tương thích checksum với database đã chạy các migration cũ; không dùng để nâng cấp database đang có dữ liệu hoặc Flyway history.
+- Khi cần đổi cấu trúc hoặc dữ liệu mẫu cho database mới, cập nhật baseline trong [thư mục migration](backend/src/main/resources/db/migration).

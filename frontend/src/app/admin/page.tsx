@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   Activity,
-  AlertTriangle,
   Car,
   CarFront,
   FileCheck2,
@@ -16,7 +15,7 @@ import { useAuth } from "@/components/providers/AuthProvider";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { listDemoUsers } from "@/services/demoAccounts";
 import { getAllDocuments } from "@/services/authService";
-import { getDisputes, getPromotions } from "@/services/bookingService";
+import { getPromotions } from "@/services/bookingService";
 import {
   checkHealth,
   getCarModels,
@@ -36,7 +35,6 @@ export default function AdminDashboardPage() {
   const pendingVehicles = getAllVehicles().filter((vehicle) => vehicle.status === "PENDING").length;
   const pendingKyc = getAllDocuments().filter((doc) => doc.verificationStatus === "PENDING").length;
   const promoCount = getPromotions().filter((promo) => promo.isActive).length;
-  const openDisputes = getDisputes().filter((dispute) => !dispute.resolvedAt).length;
 
   useEffect(() => {
     checkHealth()
@@ -163,19 +161,6 @@ export default function AdminDashboardPage() {
           </div>
           <p className="mt-3 text-2xl font-bold text-slate-900">{promoCount}</p>
         </Link>}
-
-        <Link
-          href="/admin/disputes"
-          className="rounded-2xl border border-slate-200 bg-white p-5 transition-colors hover:border-emerald-400"
-        >
-          <div className="flex items-center justify-between text-sm text-slate-500">
-            <span>Sự cố chưa giải quyết</span>
-            <AlertTriangle className="h-4 w-4 text-rose-500" />
-          </div>
-          <p className="mt-3 text-2xl font-bold text-slate-900">
-            {openDisputes}
-          </p>
-        </Link>
       </div>
     </div>
   );

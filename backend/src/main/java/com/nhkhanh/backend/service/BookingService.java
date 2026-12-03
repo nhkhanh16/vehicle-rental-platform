@@ -45,10 +45,10 @@ public class BookingService {
     private static final BigDecimal PLATFORM_RATE = new BigDecimal("0.05");
     private static final BigDecimal ZERO_AMOUNT = BigDecimal.ZERO.setScale(2);
     private static final Set<BookingStatus> BLOCKING_BOOKING_STATUSES = Set.of(
-            BookingStatus.CONFIRMED, BookingStatus.IN_PROGRESS, BookingStatus.DISPUTED
+            BookingStatus.CONFIRMED, BookingStatus.IN_PROGRESS
     );
     private static final Set<BookingStatus> HOST_VISIBLE_STATUSES = Set.of(
-            BookingStatus.CONFIRMED, BookingStatus.IN_PROGRESS, BookingStatus.COMPLETED, BookingStatus.DISPUTED
+            BookingStatus.CONFIRMED, BookingStatus.IN_PROGRESS, BookingStatus.COMPLETED
     );
 
     private final VehicleRepository vehicles;
