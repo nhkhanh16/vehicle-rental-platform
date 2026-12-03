@@ -6,6 +6,7 @@ import { useAuth } from "@/components/providers/AuthProvider";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { useToast } from "@/components/providers/ToastProvider";
 import { createPromotion, getPromotions, togglePromotionStatus } from "@/services/bookingService";
+import { DEMO_MODE } from "@/services/demoMode";
 import type { DiscountType } from "@/types/rental";
 import { formatDateTime, formatVND } from "@/utils/format";
 import { rentalTime, vietnamInputTime } from "@/utils/rentalTime";
@@ -14,7 +15,14 @@ const input = "mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py
 const button = "rounded-xl bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white disabled:opacity-50";
 
 export default function AdminPromotionsPage() {
-  return <AdminAccess adminOnly><PromotionManager /></AdminAccess>;
+  return <AdminAccess adminOnly><PromotionAccess /></AdminAccess>;
+}
+
+function PromotionAccess() {
+  if (!DEMO_MODE) {
+    return <p className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600">Quản lý khuyến mãi chưa được nối với API; chức năng này chỉ khả dụng trong chế độ demo.</p>;
+  }
+  return <PromotionManager />;
 }
 
 function PromotionManager() {

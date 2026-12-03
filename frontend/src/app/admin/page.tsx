@@ -16,12 +16,13 @@ import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { getAllDocuments } from "@/services/authService";
 import { getPromotions } from "@/services/bookingService";
 import { getAdminUsers } from "@/services/adminUserService";
+import { DEMO_MODE } from "@/services/demoMode";
 import {
   checkHealth,
   getCarModels,
   getFeatures,
 } from "@/services/catalogService";
-import { getAllVehicles } from "@/services/vehicleService";
+import { getAdminVehicles } from "@/services/vehicleService";
 import { HealthStatus } from "@/types/catalog";
 
 export default function AdminDashboardPage() {
@@ -38,8 +39,9 @@ export default function AdminDashboardPage() {
   const [userCountError, setUserCountError] = useState(false);
   const [pendingKyc, setPendingKyc] = useState<number | null>(null);
   const [kycError, setKycError] = useState(false);
-  const pendingVehicles = getAllVehicles().filter((vehicle) => vehicle.status === "PENDING").length;
-  const promoCount = getPromotions().filter((promo) => promo.isActive).length;
+  const [pendingVehicles, setPendingVehicles] = useState<number | null>(null);
+  const [vehiclesError, setVehiclesError] = useState(false);
+  const promoCount = DEMO_MODE ? getPromotions().filter((promo) => promo.isActive).length : null;
 
   useEffect(() => {
     checkHealth()
@@ -76,6 +78,17 @@ export default function AdminDashboardPage() {
   useEffect(() => {
     if (!userId || (userRole !== "ADMIN" && userRole !== "STAFF")) return;
     const controller = new AbortController();
+    getAdminVehicles("PENDING", controller.signal)
+      .then((vehicles) => {
+        setPendingVehicles(vehicles.length);
+        setVehiclesError(false);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setPendingVehicles(null);
+          setVehiclesError(true);
+        }
+      });
     getAllDocuments(controller.signal)
       .then((documents) => setPendingKyc(documents.filter((doc) => doc.verificationStatus === "PENDING").length))
       .catch(() => {
@@ -161,11 +174,11 @@ export default function AdminDashboardPage() {
           className="rounded-2xl border border-slate-200 bg-white p-5 transition-colors hover:border-emerald-400"
         >
           <div className="flex items-center justify-between text-sm text-slate-500">
-            <span>Xe chờ duyệt</span>
+            <span>{vehiclesError ? "Không tải được xe chờ duyệt" : "Xe chờ duyệt"}</span>
             <CarFront className="h-4 w-4 text-amber-500" />
           </div>
           <p className="mt-3 text-2xl font-bold text-slate-900">
-            {pendingVehicles}
+            {pendingVehicles ?? "—"}
           </p>
         </Link>
 
@@ -180,7 +193,7 @@ export default function AdminDashboardPage() {
             <p className="mt-3 text-2xl font-bold text-slate-900">{pendingKyc ?? "—"}</p>
         </Link>
 
-        {canManage && <Link
+        {canManage && DEMO_MODE && <Link
           href="/admin/promotions"
           className="rounded-2xl border border-slate-200 bg-white p-5 transition-colors hover:border-emerald-400"
         >

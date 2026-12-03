@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MapPin, Search } from "lucide-react";
 import VehicleCard from "@/components/vehicles/VehicleCard";
 import { searchActiveVehicles } from "@/services/vehicleService";
@@ -11,6 +11,8 @@ import { BODY_TYPE_LABELS } from "@/utils/format";
 import { rentalPeriodError } from "@/utils/rentalTime";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { DEMO_MODE } from "@/services/demoMode";
+import type { Vehicle } from "@/types/rental";
 
 const CITIES = ["TP. Hồ Chí Minh", "Hà Nội", "Đà Nẵng"];
 
@@ -23,7 +25,25 @@ export default function HomePage() {
   const [periodError, setPeriodError] = useState<string | null>(null);
   const { user } = useAuth();
   const hydrated = useBrowserStorage();
-  const vehicles = hydrated ? searchActiveVehicles({ bodyType: selectedBody }) : [];
+  const requestKey = JSON.stringify([selectedBody, city]);
+  const [vehicleResult, setVehicleResult] = useState<{ key: string; vehicles: Vehicle[]; error?: string }>();
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const controller = new AbortController();
+    searchActiveVehicles({ bodyType: selectedBody, city }, controller.signal)
+      .then((vehicles) => setVehicleResult({ key: requestKey, vehicles }))
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setVehicleResult({ key: requestKey, vehicles: [], error: error instanceof Error ? error.message : "Không tải được danh sách xe." });
+        }
+      });
+    return () => controller.abort();
+  }, [hydrated, selectedBody, city, requestKey]);
+
+  const vehiclesLoading = !hydrated || vehicleResult?.key !== requestKey;
+  const vehiclesError = vehicleResult?.key === requestKey ? vehicleResult.error : "";
+  const vehicles = vehicleResult?.key === requestKey ? vehicleResult.vehicles : [];
 
   function handleSearch(e: React.FormEvent) {
     e.preventDefault();
@@ -124,7 +144,7 @@ export default function HomePage() {
             />
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-4 text-white">
               <p className="text-xs font-medium text-zinc-200">
-                Giao xe tận nơi • Hợp đồng rõ ràng
+              {DEMO_MODE ? "Giao xe tận nơi • Hợp đồng rõ ràng" : "Tự nhận xe • Báo giá trực tiếp từ hệ thống"}
               </p>
             </div>
           </div>
@@ -167,7 +187,11 @@ export default function HomePage() {
           </div>
         </div>
 
-        {vehicles.length === 0 ? (
+        {vehiclesLoading ? (
+          <p role="status" className="rounded-lg border border-zinc-200 bg-white p-8 text-center text-sm text-zinc-500">Đang tải xe...</p>
+        ) : vehiclesError ? (
+          <p role="alert" className="rounded-lg border border-rose-200 bg-white p-8 text-center text-sm text-rose-700">Không tải được danh sách xe: {vehiclesError}</p>
+        ) : vehicles.length === 0 ? (
           <div className="rounded-lg border border-dashed border-zinc-300 bg-white p-8 text-center text-sm text-zinc-500">
             Chưa có xe thuộc phân khúc này.{" "}
             <button
