@@ -82,7 +82,7 @@ function Profile({ user }: { user: User }) {
               {user.fullName}
             </h1>
             <p className="text-sm text-slate-500">
-              {user.email}{user.phone && " • " + user.phone}
+              {[user.phone, user.email].filter(Boolean).join(" • ") || "Chưa cập nhật liên hệ"}
             </p>
           </div>
           <div className="text-right">

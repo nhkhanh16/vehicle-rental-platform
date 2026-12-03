@@ -69,6 +69,7 @@ export default function AdminSidebar() {
         </Link>
         <LogoutButton
           showLabel
+          redirectTo="/admin/login"
           className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-60"
         />
       </div>

@@ -6,7 +6,15 @@ import { LogOut } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useToast } from "@/components/providers/ToastProvider";
 
-export default function LogoutButton({ className, showLabel = false }: { className: string; showLabel?: boolean }) {
+export default function LogoutButton({
+  className,
+  showLabel = false,
+  redirectTo = "/",
+}: {
+  className: string;
+  showLabel?: boolean;
+  redirectTo?: string;
+}) {
   const { logout } = useAuth();
   const { showToast } = useToast();
   const router = useRouter();
@@ -16,7 +24,7 @@ export default function LogoutButton({ className, showLabel = false }: { classNa
     setPending(true);
     try {
       await logout();
-      router.replace("/");
+      router.replace(redirectTo);
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Đăng xuất thất bại.", "error");
     } finally {

@@ -1,6 +1,7 @@
 package com.nhkhanh.backend.controller;
 
 import com.nhkhanh.backend.config.OpenApiConfig;
+import com.nhkhanh.backend.dto.GoogleLoginRequest;
 import com.nhkhanh.backend.dto.LoginRequest;
 import com.nhkhanh.backend.dto.LoginResponse;
 import com.nhkhanh.backend.dto.RegisterRequest;
@@ -31,10 +32,19 @@ public class AuthController {
         return authService.login(request);
     }
 
+    @PostMapping("/admin/login")
+    public LoginResponse adminLogin(@Valid @RequestBody LoginRequest request) {
+        return authService.loginAdmin(request);
+    }
+
+    @PostMapping("/google")
+    public LoginResponse googleLogin(@Valid @RequestBody GoogleLoginRequest request) {
+        return authService.loginWithGoogle(request);
+    }
+
     @GetMapping("/me")
     @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
     public UserResponse me(@AuthenticationPrincipal UserPrincipal principal) {
         return UserResponse.fromEntity(principal.user());
     }
 }
-

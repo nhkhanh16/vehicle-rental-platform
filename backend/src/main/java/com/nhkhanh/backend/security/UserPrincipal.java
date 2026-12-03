@@ -1,6 +1,5 @@
 package com.nhkhanh.backend.security;
 
-import com.nhkhanh.backend.entity.AuthProvider;
 import com.nhkhanh.backend.entity.User;
 import com.nhkhanh.backend.entity.UserStatus;
 import org.springframework.security.core.GrantedAuthority;
@@ -8,12 +7,17 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
 import java.util.Collection;
-import java.util.List;
 
 public record UserPrincipal(User user) implements UserDetails {
     @Override
     public String getUsername() {
-        return user.getEmail();
+        if (user.getPhone() != null) {
+            return user.getPhone();
+        }
+        if (user.getEmail() != null) {
+            return user.getEmail();
+        }
+        return String.valueOf(user.getId());
     }
 
     @Override
@@ -23,7 +27,9 @@ public record UserPrincipal(User user) implements UserDetails {
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        return List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()));
+        return user.getRoles().stream()
+                .map(role -> new SimpleGrantedAuthority("ROLE_" + role.getName()))
+                .toList();
     }
 
     @Override
@@ -32,7 +38,8 @@ public record UserPrincipal(User user) implements UserDetails {
     }
 
     public boolean supportsPasswordLogin() {
-        return user.getAuthProvider() == AuthProvider.LOCAL && user.getPasswordHash() != null;
+        return user.getAccount() != null
+                && user.getAccount().getPhone() != null
+                && user.getAccount().getPasswordHash() != null;
     }
 }
-

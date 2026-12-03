@@ -18,20 +18,79 @@ CREATE TABLE features (
 );
 
 -- Cụm 2: Tài khoản và hồ sơ xác minh KYC
+CREATE TABLE accounts (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+
+    phone VARCHAR(10),
+    password_hash VARCHAR(255),
+
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
+        CHECK (status IN ('ACTIVE', 'SUSPENDED', 'BANNED')),
+
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE UNIQUE INDEX uq_accounts_phone
+ON accounts(phone)
+WHERE phone IS NOT NULL;
+
 CREATE TABLE users (
-                       id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-                       email VARCHAR(150) NOT NULL UNIQUE,
-                       password_hash VARCHAR(255),
-                       phone VARCHAR(20) UNIQUE,
-                       full_name VARCHAR(120) NOT NULL,
-                       avatar_url VARCHAR(500),
-                       auth_provider VARCHAR(20) NOT NULL DEFAULT 'LOCAL' CHECK (auth_provider IN ('LOCAL', 'GOOGLE')),
-                       provider_id VARCHAR(150),
-                       role VARCHAR(20) NOT NULL DEFAULT 'RENTER' CHECK (role IN ('RENTER', 'HOST', 'STAFF', 'ADMIN')),
-                       status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'SUSPENDED', 'BANNED')),
-                       reputation_score INT NOT NULL DEFAULT 100,
-                       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+
+    account_id BIGINT NOT NULL UNIQUE
+        REFERENCES accounts(id) ON DELETE CASCADE,
+
+    full_name VARCHAR(120) NOT NULL,
+    contact_email VARCHAR(150),
+    avatar_url VARCHAR(500),
+
+    reputation_score INT NOT NULL DEFAULT 100
+        CHECK (reputation_score >= 0),
+
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE user_auth_providers (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+
+    account_id BIGINT NOT NULL
+        REFERENCES accounts(id) ON DELETE CASCADE,
+
+    provider VARCHAR(30) NOT NULL,
+    provider_user_id VARCHAR(255) NOT NULL,
+
+    email VARCHAR(150),
+
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT uq_provider_user
+        UNIQUE (provider, provider_user_id),
+
+    CONSTRAINT uq_account_provider
+        UNIQUE (account_id, provider)
+);
+
+CREATE TABLE roles (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name VARCHAR(30) NOT NULL UNIQUE
+);
+
+INSERT INTO roles (name) VALUES
+    ('RENTER'),
+    ('HOST'),
+    ('STAFF'),
+    ('ADMIN');
+
+CREATE TABLE user_roles (
+    user_id BIGINT NOT NULL
+        REFERENCES users(id) ON DELETE CASCADE,
+
+    role_id BIGINT NOT NULL
+        REFERENCES roles(id),
+
+    PRIMARY KEY (user_id, role_id)
 );
 
 CREATE TABLE user_documents (
@@ -138,7 +197,7 @@ CREATE TABLE bookings (
                           online_hold_amount NUMERIC(15, 2) NOT NULL,
                           direct_pay_amount NUMERIC(15, 2) NOT NULL,
                           is_overdue BOOLEAN NOT NULL DEFAULT FALSE,
-                          status VARCHAR(25) NOT NULL DEFAULT 'PENDING_PAYMENT' CHECK (status IN ('PENDING_PAYMENT', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'DISPUTED')),
+                          status VARCHAR(25) NOT NULL DEFAULT 'PENDING_PAYMENT' CHECK (status IN ('PENDING_PAYMENT', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED')),
                           created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                           updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                           CHECK (return_time > pickup_time)
@@ -211,23 +270,6 @@ CREATE TABLE handover_records (
                                   UNIQUE (booking_id, handover_type)
 );
 
-CREATE TABLE incidents_disputes (
-                                    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-                                    booking_id BIGINT NOT NULL REFERENCES bookings(id),
-                                    reported_by BIGINT NOT NULL REFERENCES users(id),
-                                    incident_type VARCHAR(30) NOT NULL CHECK (incident_type IN ('DAMAGE', 'TRAFFIC_FINE', 'LATE_RETURN')),
-                                    description TEXT NOT NULL,
-                                    evidence_urls TEXT,
-                                    proposed_amount NUMERIC(15, 2) NOT NULL DEFAULT 0,
-                                    agreed_amount NUMERIC(15, 2),
-                                    host_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
-                                    renter_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
-                                    resolution_method VARCHAR(30) CHECK (resolution_method IN ('SELF_SETTLED', 'INSURANCE', 'UNRESOLVED_REPORT')),
-                                    settlement_pdf_url VARCHAR(500),
-                                    resolved_at TIMESTAMP,
-                                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
 CREATE TABLE reviews (
                          id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                          booking_id BIGINT NOT NULL REFERENCES bookings(id),
@@ -254,7 +296,6 @@ CREATE TABLE notifications (
 );
 
 -- Indexes
-CREATE UNIQUE INDEX idx_users_provider ON users (auth_provider, provider_id) WHERE provider_id IS NOT NULL;
 CREATE INDEX idx_vehicles_search ON vehicles (status, city, district);
 CREATE INDEX idx_availability_vehicle_time ON vehicle_availability_blocks (vehicle_id, start_time, end_time);
 CREATE INDEX idx_availability_hold_expires ON vehicle_availability_blocks (block_reason, expires_at) WHERE block_reason = 'BOOKING_HOLD';

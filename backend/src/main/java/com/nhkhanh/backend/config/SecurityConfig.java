@@ -58,10 +58,42 @@ public class SecurityConfig {
                                 "/swagger-ui.html",
                                 "/v3/api-docs/**"
                         ).permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/v1/auth/register",
+                                "/api/v1/auth/login",
+                                "/api/v1/auth/admin/login",
+                                "/api/v1/auth/google"
+                        ).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/me").authenticated()
                         .requestMatchers(HttpMethod.GET, CATALOG_PATHS).permitAll()
                         .requestMatchers(HttpMethod.HEAD, CATALOG_PATHS).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/vehicles", "/api/v1/vehicles/**").permitAll()
+                        .requestMatchers(HttpMethod.HEAD, "/api/v1/vehicles", "/api/v1/vehicles/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/vehicles/{vehicleId}/reviews").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/bookings/quote").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/users/me/kyc-documents")
+                        .hasAnyRole("RENTER", "HOST")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/users/me/kyc-documents")
+                        .hasAnyRole("RENTER", "HOST")
+                        .requestMatchers("/api/v1/admin/users/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/admin/kyc-documents/**")
+                        .hasAnyRole("ADMIN", "STAFF")
+                        .requestMatchers("/api/v1/kyc-documents/**").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/bookings/{bookingId}/review")
+                        .hasAnyRole("RENTER", "HOST")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/bookings/{bookingId}/reviews").hasRole("RENTER")
+                        .requestMatchers("/api/v1/notifications/**").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/bookings/{bookingId}/contract",
+                                "/api/v1/bookings/{bookingId}/handovers").hasAnyRole("RENTER", "HOST")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/bookings/{bookingId}/contract/sign").hasAnyRole("RENTER", "HOST")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/bookings/{bookingId}/contract",
+                                "/api/v1/bookings/{bookingId}/handovers").hasRole("HOST")
+                        .requestMatchers("/api/v1/bookings", "/api/v1/bookings/**").hasRole("RENTER")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/payments").hasRole("RENTER")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/payments/{id}/mock-confirm").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/host/vehicles", "/api/v1/host/vehicles/**").hasRole("HOST")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/host/bookings", "/api/v1/host/bookings/{id}").hasRole("HOST")
+                        .requestMatchers("/api/v1/admin/vehicles", "/api/v1/admin/vehicles/**").hasAnyRole("ADMIN", "STAFF")
                         .requestMatchers(HttpMethod.POST, CATALOG_PATHS).hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, CATALOG_PATHS).hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, CATALOG_PATHS).hasRole("ADMIN")
