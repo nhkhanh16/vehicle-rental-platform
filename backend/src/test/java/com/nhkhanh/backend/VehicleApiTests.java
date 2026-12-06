@@ -18,21 +18,28 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -253,6 +260,67 @@ class VehicleApiTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PENDING"))
                 .andExpect(jsonPath("$.rejectionReason").doesNotExist());
+    }
+
+    @Test
+    void uploadsCoverAndControlsAccessBeforeAndAfterApproval() throws Exception {
+        String hostToken = login(createUser(UserRole.HOST).getPhone(), "/api/v1/auth/login");
+        String otherHostToken = login(createUser(UserRole.HOST).getPhone(), "/api/v1/auth/login");
+        String adminToken = login(createUser(UserRole.ADMIN).getPhone(), "/api/v1/auth/admin/login");
+        Long modelId = carModels.findAll().getFirst().getId();
+        Long featureId = features.findAll().getFirst().getId();
+        String plate = "51K-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+        byte[] payload = buildVehiclePayload(modelId, featureId, plate, 950000);
+        MockMultipartFile vehiclePart = new MockMultipartFile("vehicle", "", MediaType.APPLICATION_JSON_VALUE, payload);
+
+        var submitted = mvc.perform(multipart(HOST_VEHICLES).file(vehiclePart).file(testPhoto("jpeg"))
+                        .header("Authorization", "Bearer " + hostToken))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.images[0].primary").value(true))
+                .andReturn().getResponse();
+        var vehicle = jsonMapper.readTree(submitted.getContentAsByteArray());
+        long vehicleId = vehicle.get("id").asLong();
+        String photoUrl = vehicle.get("images").get(0).get("imageUrl").asString();
+
+        mvc.perform(get(photoUrl)).andExpect(status().isNotFound());
+        mvc.perform(get(photoUrl).header("Authorization", "Bearer " + otherHostToken))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(photoUrl).header("Authorization", "Bearer " + hostToken))
+                .andExpect(status().isOk()).andExpect(content().contentType(MediaType.IMAGE_JPEG));
+        mvc.perform(get(photoUrl).header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        mvc.perform(patch(ADMIN_VEHICLES + "/" + vehicleId + "/review")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ACTIVE\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(get(PUBLIC_VEHICLES + "/" + vehicleId))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.images[0].imageUrl").value(photoUrl));
+        mvc.perform(get(photoUrl)).andExpect(status().isOk());
+
+        var replaced = mvc.perform(multipart(HttpMethod.PUT, HOST_VEHICLES + "/" + vehicleId)
+                        .file(vehiclePart).file(testPhoto("png"))
+                        .header("Authorization", "Bearer " + hostToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.images[0].primary").value(true))
+                .andReturn().getResponse();
+        String replacement = jsonMapper.readTree(replaced.getContentAsByteArray())
+                .get("images").get(0).get("imageUrl").asString();
+        mvc.perform(get(photoUrl)).andExpect(status().isNotFound());
+        mvc.perform(get(replacement)).andExpect(status().isOk()).andExpect(content().contentType(MediaType.IMAGE_PNG));
+
+        var invalidPhoto = new MockMultipartFile("photo", "fake.png", MediaType.IMAGE_PNG_VALUE, new byte[]{1, 2, 3});
+        mvc.perform(multipart(HttpMethod.PUT, HOST_VEHICLES + "/" + vehicleId).file(vehiclePart).file(invalidPhoto)
+                        .header("Authorization", "Bearer " + hostToken))
+                .andExpect(status().isBadRequest());
+    }
+
+    private MockMultipartFile testPhoto(String format) throws Exception {
+        var image = new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB);
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(image, format, bytes);
+        return new MockMultipartFile("photo", "cover." + format, "image/" + format, bytes.toByteArray());
     }
 
     private byte[] buildVehiclePayload(Long modelId, Long featureId, String plate, int price) throws Exception {

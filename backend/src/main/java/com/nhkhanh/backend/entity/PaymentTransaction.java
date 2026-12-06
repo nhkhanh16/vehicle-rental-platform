@@ -13,8 +13,8 @@ import java.time.LocalDateTime;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class PaymentTransaction {
-    public enum Gateway { MOCK }
-    public enum Type { RESERVATION_PAYMENT, RESERVATION_REFUND }
+    public enum Gateway { MOCK, VNPAY }
+    public enum Type { RESERVATION_PAYMENT, RESERVATION_REFUND, HOST_PAYOUT }
     public enum Status { PENDING, COMPLETED, FAILED }
 
     @Id
@@ -54,17 +54,43 @@ public class PaymentTransaction {
     private LocalDateTime createdAt;
 
     public PaymentTransaction(Booking booking, Gateway gateway, String idempotencyKey, LocalDateTime createdAt) {
+        this(booking, booking.getRenter(), Type.RESERVATION_PAYMENT, booking.getOnlineHoldAmount(),
+                gateway, null, idempotencyKey, Status.PENDING, createdAt);
+    }
+
+    private PaymentTransaction(Booking booking, User user, Type type, BigDecimal amount,
+                               Gateway gateway, String gatewayTransactionId, String idempotencyKey,
+                               Status status, LocalDateTime createdAt) {
         this.booking = booking;
-        this.user = booking.getRenter();
-        this.type = Type.RESERVATION_PAYMENT;
-        this.amount = booking.getOnlineHoldAmount();
+        this.user = user;
+        this.type = type;
+        this.amount = amount;
         this.gateway = gateway;
+        this.gatewayTransactionId = gatewayTransactionId;
         this.idempotencyKey = idempotencyKey;
-        this.status = Status.PENDING;
+        this.status = status;
         this.createdAt = createdAt;
     }
 
+    public static PaymentTransaction refund(Booking booking, BigDecimal amount, Gateway gateway,
+                                            String gatewayTransactionId, String idempotencyKey, LocalDateTime createdAt) {
+        return new PaymentTransaction(booking, booking.getRenter(), Type.RESERVATION_REFUND, amount,
+                gateway, gatewayTransactionId, idempotencyKey, Status.COMPLETED, createdAt);
+    }
+
+    public static PaymentTransaction hostPayout(Booking booking, User host, BigDecimal amount,
+                                                String idempotencyKey, LocalDateTime createdAt) {
+        return new PaymentTransaction(booking, host, Type.HOST_PAYOUT, amount,
+                Gateway.MOCK, null, idempotencyKey, Status.PENDING, createdAt);
+    }
+
     public void complete(String gatewayTransactionId) {
+        this.gatewayTransactionId = gatewayTransactionId;
+        this.status = Status.COMPLETED;
+    }
+
+    public void complete(Gateway gateway, String gatewayTransactionId) {
+        this.gateway = gateway;
         this.gatewayTransactionId = gatewayTransactionId;
         this.status = Status.COMPLETED;
     }

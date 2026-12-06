@@ -35,6 +35,19 @@ public class KycService {
     private final NotificationService notifications;
 
     @Transactional(readOnly = true)
+    public void requireApprovedDocuments(Long userId) {
+        LocalDate today = LocalDate.now(BUSINESS_ZONE);
+        var approvedTypes = documents.findAllByUserIdOrderByCreatedAtDescIdDesc(userId).stream()
+                .filter(document -> document.getVerificationStatus() == VerificationStatus.APPROVED)
+                .filter(document -> document.getExpiryDate() == null || !document.getExpiryDate().isBefore(today))
+                .map(UserDocument::getDocType)
+                .collect(java.util.stream.Collectors.toSet());
+        if (!approvedTypes.containsAll(java.util.Set.of(DocumentType.CITIZEN_ID, DocumentType.DRIVER_LICENSE))) {
+            throw new BookingConflictException("Vui l?ng x?c minh CCCD v? b?ng l?i c?n h?n t?i trang H? s? tr??c khi ??t xe.");
+        }
+    }
+
+    @Transactional(readOnly = true)
     public List<UserDocumentResponse> listMine(Long userId) {
         return documents.findAllByUserIdOrderByCreatedAtDescIdDesc(userId).stream()
                 .map(UserDocumentResponse::fromEntity)

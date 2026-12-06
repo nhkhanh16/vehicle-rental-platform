@@ -7,6 +7,8 @@ import { DEMO_MODE } from "./demoMode";
 import { loadFromStorage, saveToStorage, withMockStorageLock } from "./storage";
 
 const VEHICLES_KEY = "goride_vehicles";
+const VEHICLE_IMAGE_API = "/api/v1/vehicles/images/";
+const VEHICLE_IMAGE_PROXY = "/api/backend/vehicles/images/";
 export const CITIES = ["TP. Hồ Chí Minh", "Hà Nội", "Đà Nẵng"];
 
 export interface VehicleFilter {
@@ -42,7 +44,7 @@ interface VehicleApiDto {
   currentOdo: number;
   status: Vehicle["status"];
   rejectionReason?: string | null;
-  images?: VehicleImage[] | null;
+  images?: (Omit<VehicleImage, "isPrimary"> & { primary?: boolean; isPrimary?: boolean })[] | null;
   features?: { id: number; name: string }[] | null;
   pricing?: VehiclePricingRule | null;
 }
@@ -80,7 +82,13 @@ function mapVehicle(dto: VehicleApiDto): Vehicle {
     currentOdo: dto.currentOdo,
     status: dto.status,
     rejectionReason: dto.rejectionReason ?? undefined,
-    images: dto.images ?? [],
+    images: (dto.images ?? []).map(({ imageUrl, primary, isPrimary, ...image }) => ({
+      ...image,
+      imageUrl: imageUrl.startsWith(VEHICLE_IMAGE_API)
+        ? VEHICLE_IMAGE_PROXY + imageUrl.slice(VEHICLE_IMAGE_API.length)
+        : imageUrl,
+      isPrimary: isPrimary ?? primary ?? false,
+    })),
     featureNames: (dto.features ?? []).map((feature) => feature.name),
     pricing: dto.pricing,
   };
@@ -173,7 +181,7 @@ type VehicleForm = Pick<Vehicle, "modelId" | "brandName" | "modelName" | "bodyTy
     featureIds?: number[];
   };
 
-export async function submitHostVehicle(user: User, payload: VehicleForm, id?: number): Promise<Vehicle> {
+export async function submitHostVehicle(user: User, payload: VehicleForm, id?: number, photo?: File): Promise<Vehicle> {
   if (user.role !== "HOST" || user.status !== "ACTIVE") throw new Error("Chỉ tài khoản chủ xe được đăng xe.");
   const plate = (payload.licensePlate ?? "").toUpperCase().replace(/[\s.-]/g, "");
   const licensePlate = payload.licensePlate?.trim();
@@ -183,7 +191,7 @@ export async function submitHostVehicle(user: User, payload: VehicleForm, id?: n
     !Number.isInteger(payload.manufactureYear) || payload.manufactureYear < 1990 ||
     payload.manufactureYear > new Date().getFullYear() || !Number.isInteger(payload.currentOdo) ||
     payload.currentOdo < 0 || !Number.isInteger(payload.pricing.baseDailyPrice) || payload.pricing.baseDailyPrice < 1 ||
-    !payload.images[0]?.imageUrl) {
+    (!photo && !payload.images[0]?.imageUrl)) {
     throw new Error("Vui lòng kiểm tra biển số, thông tin, giá thuê và ảnh xe.");
   }
 
@@ -194,8 +202,12 @@ export async function submitHostVehicle(user: User, payload: VehicleForm, id?: n
       !Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
       throw new Error("Vui lòng nhập tọa độ nhận xe hợp lệ.");
     }
-    if (payload.images.some((image) => image.imageUrl.length > 500 || !/^https?:\/\//i.test(image.imageUrl))) {
-      throw new Error("Ảnh xe cần là URL HTTP(S) không quá 500 ký tự.");
+    if (photo && photo.size > 8 * 1024 * 1024) {
+      throw new Error("Chọn ảnh JPG hoặc PNG có dung lượng tối đa 8 MB.");
+    }
+    if (payload.images.some(({ imageUrl }) => imageUrl.length > 500 ||
+      (!imageUrl.startsWith(VEHICLE_IMAGE_PROXY) && !/^https?:\/\//i.test(imageUrl)))) {
+      throw new Error("Đường dẫn ảnh xe hiện tại không hợp lệ.");
     }
     const request = {
       modelId: payload.modelId,
@@ -210,14 +222,26 @@ export async function submitHostVehicle(user: User, payload: VehicleForm, id?: n
       city: payload.city,
       currentOdo: payload.currentOdo,
       featureIds: payload.featureIds ?? [],
-      images: payload.images.map(({ imageUrl, imageCategory, isPrimary, sortOrder }) =>
-        ({ imageUrl, imageCategory, isPrimary, sortOrder })),
+      images: payload.images.map(({ imageUrl, imageCategory, isPrimary, sortOrder }) => ({
+        imageUrl: imageUrl.startsWith(VEHICLE_IMAGE_PROXY)
+          ? VEHICLE_IMAGE_API + imageUrl.slice(VEHICLE_IMAGE_PROXY.length)
+          : imageUrl,
+        imageCategory, primary: isPrimary, sortOrder,
+      })),
       pricing: payload.pricing,
     };
     const path = id === undefined ? "/host/vehicles" : `/host/vehicles/${id}`;
+    const json = JSON.stringify(request);
+    let body: string | FormData = json;
+    if (photo) {
+      const form = new FormData();
+      form.set("vehicle", new Blob([json], { type: "application/json" }));
+      form.set("photo", photo);
+      body = form;
+    }
     const saved = await apiRequest<VehicleApiDto>(path, {
       method: id === undefined ? "POST" : "PUT",
-      body: JSON.stringify(request),
+      body,
     });
     return mapVehicle(saved);
   }

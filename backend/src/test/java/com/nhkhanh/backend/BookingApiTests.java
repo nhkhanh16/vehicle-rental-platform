@@ -145,10 +145,10 @@ class BookingApiTests {
                 .andExpect(jsonPath("$.days").value(2))
                 .andExpect(jsonPath("$.rentalSubtotal").value(1400000))
                 .andExpect(jsonPath("$.weekendSurcharge").value(140000))
-                .andExpect(jsonPath("$.platformFee").value(70000))
-                .andExpect(jsonPath("$.totalAmount").value(1610000))
-                .andExpect(jsonPath("$.onlineHoldAmount").value(483000))
-                .andExpect(jsonPath("$.directPayAmount").value(1127000));
+                .andExpect(jsonPath("$.platformFee").value(0))
+                .andExpect(jsonPath("$.totalAmount").value(1540000))
+                .andExpect(jsonPath("$.onlineHoldAmount").value(462000))
+                .andExpect(jsonPath("$.directPayAmount").value(1078000));
         availability(pickup, returnTime).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(true));
 
         var response = mvc.perform(createRequest(firstRenterToken, request))
@@ -156,7 +156,7 @@ class BookingApiTests {
                 .andExpect(jsonPath("$.status").value("PENDING_PAYMENT"))
                 .andExpect(jsonPath("$.holdActive").value(true))
                 .andExpect(jsonPath("$.holdExpiresAt").isString())
-                .andExpect(jsonPath("$.price.totalAmount").value(1610000))
+                .andExpect(jsonPath("$.price.totalAmount").value(1540000))
                 .andReturn().getResponse();
 
         long id = jsonMapper.readTree(response.getContentAsByteArray()).get("id").asLong();
@@ -237,7 +237,7 @@ class BookingApiTests {
                         .param("pickupTime", "invalid").param("returnTime", returnTime.toString()))
                 .andExpect(status().isBadRequest());
         mvc.perform(createRequest(firstRenterToken, bookingPayload(pickup, returnTime, "DELIVERY")))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isConflict());
         assertThat(holdCount()).isZero();
     }
 
@@ -299,8 +299,9 @@ class BookingApiTests {
         confirmPayment(paymentId, adminToken).andExpect(status().isConflict());
         assertThat(jdbc.queryForObject("select status from payment_transactions where id = ?", String.class, paymentId))
                 .isEqualTo("PENDING");
-        assertThat(jdbc.queryForObject("select count(*) from booking_status_logs where booking_id = ?",
-                Integer.class, bookingId)).isZero();
+        assertThat(jdbc.queryForObject("""
+                select count(*) from booking_status_logs where booking_id = ? and to_status = 'CONFIRMED'
+                """, Integer.class, bookingId)).isZero();
     }
 
     @Test
@@ -331,8 +332,9 @@ class BookingApiTests {
             var second = executor.submit(() -> confirmPayment(paymentId, adminToken).andReturn().getResponse().getStatus());
             assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS))).containsExactly(200, 200);
         }
-        assertThat(jdbc.queryForObject("select count(*) from booking_status_logs where booking_id = ?",
-                Integer.class, bookingId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from booking_status_logs where booking_id = ? and to_status = 'CONFIRMED'
+                """, Integer.class, bookingId)).isEqualTo(1);
     }
 
     @Test
@@ -406,9 +408,20 @@ class BookingApiTests {
         mvc.perform(get(trip).header(HttpHeaders.AUTHORIZATION, bearer(firstRenterToken)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.actualReturnTime").isString());
         assertThat(jdbc.queryForObject("select current_odo from vehicles where id = ?", Integer.class, vehicle.getId())).isEqualTo(10200);
-        assertThat(jdbc.queryForObject("select count(*) from booking_status_logs where booking_id = ?", Integer.class, bookingId))
-                .isEqualTo(3);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from booking_status_logs where booking_id = ? and from_status is not null
+                """, Integer.class, bookingId)).isEqualTo(3);
         availability(pickup, returnTime).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(true));
+
+        String payoutRequests = PAYMENTS + "/host/payout-requests";
+        var payout = postJson(payoutRequests, hostToken, Map.of("bookingId", bookingId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.amount").value(231000))
+                .andReturn().getResponse();
+        long payoutId = jsonMapper.readTree(payout.getContentAsByteArray()).get("id").asLong();
+        postJson(payoutRequests, hostToken, Map.of("bookingId", bookingId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(payoutId));
     }
 
     @Test
@@ -495,7 +508,7 @@ class BookingApiTests {
                 .andExpect(jsonPath("$.bookingId").value(bookingId))
                 .andExpect(jsonPath("$.gateway").value("MOCK"))
                 .andExpect(jsonPath("$.status").value("PENDING"))
-                .andExpect(jsonPath("$.amount").value(483000))
+                .andExpect(jsonPath("$.amount").value(462000))
                 .andReturn().getResponse();
         return jsonMapper.readTree(response.getContentAsByteArray()).get("id").asLong();
     }
@@ -567,6 +580,14 @@ class BookingApiTests {
         user.addRole(dbRole);
         user = users.saveAndFlush(user);
         createdAccountIds.add(account.getId());
+        if (role == UserRole.RENTER) {
+            jdbc.update("""
+                    insert into user_documents
+                        (user_id, doc_type, doc_number, front_image_url, back_image_url, verification_status)
+                    values (?, 'CITIZEN_ID', '123456789012', 'front.png', 'back.png', 'APPROVED'),
+                           (?, 'DRIVER_LICENSE', '123456789012', 'front.png', 'back.png', 'APPROVED')
+                    """, user.getId(), user.getId());
+        }
         return user;
     }
 

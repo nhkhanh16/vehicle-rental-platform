@@ -26,6 +26,9 @@ public record BookingResponse(
         String hostName,
         String licensePlate,
         String pickupAddress,
+        String deliveryAddress,
+        Double deliveryLat,
+        Double deliveryLng,
         LocalDateTime actualReturnTime
 ) {
     public static BookingResponse fromEntity(Booking booking, long days, VehicleAvailabilityBlock hold, LocalDateTime now) {
@@ -52,6 +55,7 @@ public record BookingResponse(
                 booking.getRenter().getFullName(), vehicle.getHost().getId(), vehicle.getHost().getFullName(),
                 canSeePickupDetails ? vehicle.getLicensePlate() : null,
                 canSeePickupDetails ? vehicle.getAddressText() : null,
+                booking.getDeliveryAddress(), booking.getDeliveryLat(), booking.getDeliveryLng(),
                 booking.getActualReturnTime()
         );
     }

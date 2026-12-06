@@ -11,6 +11,7 @@ import com.nhkhanh.backend.entity.BodyType;
 import com.nhkhanh.backend.entity.CarModel;
 import com.nhkhanh.backend.entity.Feature;
 import com.nhkhanh.backend.entity.FuelType;
+import com.nhkhanh.backend.entity.ImageCategory;
 import com.nhkhanh.backend.entity.TransmissionType;
 import com.nhkhanh.backend.entity.User;
 import com.nhkhanh.backend.entity.UserRole;
@@ -23,6 +24,7 @@ import com.nhkhanh.backend.exception.DuplicateResourceException;
 import com.nhkhanh.backend.exception.ResourceNotFoundException;
 import com.nhkhanh.backend.repository.CarModelRepository;
 import com.nhkhanh.backend.repository.FeatureRepository;
+import com.nhkhanh.backend.repository.VehicleImageRepository;
 import com.nhkhanh.backend.repository.VehicleRepository;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.Predicate;
@@ -32,6 +34,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -39,6 +42,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -48,6 +52,21 @@ public class VehicleService {
     private final CarModelRepository carModelRepository;
     private final FeatureRepository featureRepository;
     private final BookingService bookingService;
+    private final VehicleImageRepository vehicleImages;
+    private final VehicleImageStorage imageStorage;
+
+    @Transactional(readOnly = true)
+    public VehicleImageStorage.ImageContent loadImage(String key, User viewer) {
+        VehicleImage image = vehicleImages.findFirstByImageUrl(VehicleImageStorage.URL_PREFIX + key)
+                .orElseThrow(() -> new ResourceNotFoundException("Vehicle image not found"));
+        Vehicle vehicle = image.getVehicle();
+        boolean publicImage = vehicle.getStatus() == VehicleStatus.ACTIVE
+                && (image.getImageCategory() == ImageCategory.EXTERIOR || image.getImageCategory() == ImageCategory.INTERIOR);
+        boolean canReview = viewer != null && (vehicle.getHost().getId().equals(viewer.getId())
+                || viewer.hasRole(UserRole.ADMIN) || viewer.hasRole(UserRole.STAFF));
+        if (!publicImage && !canReview) throw new ResourceNotFoundException("Vehicle image not found");
+        return imageStorage.load(key);
+    }
 
     @Transactional(readOnly = true)
     public List<PublicVehicleResponse> searchActiveVehicles(
@@ -142,7 +161,7 @@ public class VehicleService {
     }
 
     @Transactional
-    public VehicleResponse createVehicle(User host, VehicleRequest request) {
+    public VehicleResponse createVehicle(User host, VehicleRequest request, MultipartFile photo) {
         String licensePlate = normalizePlate(request.getLicensePlate());
         if (vehicleRepository.existsByLicensePlateIgnoreCase(licensePlate)) {
             throw new DuplicateResourceException("License plate already exists: " + licensePlate);
@@ -160,14 +179,14 @@ public class VehicleService {
         VehiclePricingRule pricingRule = new VehiclePricingRule();
         applyPricing(pricingRule, request.getPricing());
         vehicle.assignPricingRule(pricingRule);
-        vehicle.replaceImages(buildImages(request.getImages()));
+        applyImages(vehicle, request.getImages(), photo);
 
         Vehicle saved = vehicleRepository.save(vehicle);
         return VehicleResponse.fromEntity(saved);
     }
 
     @Transactional
-    public VehicleResponse updateVehicle(User host, Long id, VehicleRequest request) {
+    public VehicleResponse updateVehicle(User host, Long id, VehicleRequest request, MultipartFile photo) {
         lockVehicle(id);
         Vehicle vehicle = findVehicleOrThrow(id);
         assertOwner(host, vehicle);
@@ -188,7 +207,7 @@ public class VehicleService {
             vehicle.assignPricingRule(pricingRule);
         }
         applyPricing(pricingRule, request.getPricing());
-        vehicle.replaceImages(buildImages(request.getImages()));
+        applyImages(vehicle, request.getImages(), photo);
 
         if (vehicle.getStatus() == VehicleStatus.REJECTED) {
             vehicle.setStatus(VehicleStatus.PENDING);
@@ -334,11 +353,37 @@ public class VehicleService {
         rule.setReservationDepositPct(pricing.getReservationDepositPct() != null ? pricing.getReservationDepositPct() : new BigDecimal("30.00"));
     }
 
-    private List<VehicleImage> buildImages(List<VehicleImageRequest> imageRequests) {
-        if (imageRequests == null || imageRequests.isEmpty()) {
-            return List.of();
+    private void applyImages(Vehicle vehicle, List<VehicleImageRequest> imageRequests, MultipartFile photo) {
+        Set<String> previousUploads = storedImageUrls(vehicle.getImages());
+        List<VehicleImage> images = buildImages(imageRequests);
+        Set<String> retainedUploads = storedImageUrls(images);
+        if (!previousUploads.containsAll(retainedUploads)) {
+            throw new IllegalArgumentException("Ảnh đã tải lên phải thuộc xe đang chỉnh sửa.");
         }
+        if (photo != null) {
+            images.forEach(image -> image.setPrimary(false));
+            images.addFirst(VehicleImage.builder()
+                    .imageUrl(imageStorage.store(photo))
+                    .imageCategory(ImageCategory.EXTERIOR)
+                    .isPrimary(true)
+                    .sortOrder(0)
+                    .build());
+        }
+        vehicle.replaceImages(images);
+        previousUploads.removeAll(retainedUploads);
+        previousUploads.forEach(imageStorage::deleteAfterCommit);
+    }
+
+    private Set<String> storedImageUrls(List<VehicleImage> images) {
+        return images.stream()
+                .map(VehicleImage::getImageUrl)
+                .filter(url -> url.startsWith(VehicleImageStorage.URL_PREFIX))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    private List<VehicleImage> buildImages(List<VehicleImageRequest> imageRequests) {
         List<VehicleImage> images = new ArrayList<>();
+        if (imageRequests == null) return images;
         for (int i = 0; i < imageRequests.size(); i++) {
             VehicleImageRequest req = imageRequests.get(i);
             images.add(VehicleImage.builder()

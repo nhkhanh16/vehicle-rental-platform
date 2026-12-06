@@ -15,9 +15,11 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -43,24 +45,46 @@ public class HostVehicleController {
         return vehicleService.getHostVehicle(id, principal.user());
     }
 
-    @PostMapping
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "Chủ xe đăng xe mới kèm bảng giá và tiện nghi")
     public ResponseEntity<VehicleResponse> createVehicle(
             @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody VehicleRequest request
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(vehicleService.createVehicle(principal.user(), request));
+                .body(vehicleService.createVehicle(principal.user(), request, null));
     }
 
-    @PutMapping("/{id}")
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Đăng xe mới và tải lên ảnh đại diện")
+    public VehicleResponse createVehicleWithPhoto(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestPart("vehicle") VehicleRequest request,
+            @RequestPart("photo") MultipartFile photo
+    ) {
+        return vehicleService.createVehicle(principal.user(), request, photo);
+    }
+
+    @PutMapping(value = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "Chủ xe cập nhật thông tin và bảng giá xe của mình")
     public ResponseEntity<VehicleResponse> updateVehicle(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable Long id,
             @Valid @RequestBody VehicleRequest request
     ) {
-        return ResponseEntity.ok(vehicleService.updateVehicle(principal.user(), id, request));
+        return ResponseEntity.ok(vehicleService.updateVehicle(principal.user(), id, request, null));
+    }
+
+    @PutMapping(value = "/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Cập nhật xe của chủ xe và tải lên ảnh đại diện")
+    public VehicleResponse updateVehicleWithPhoto(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable Long id,
+            @Valid @RequestPart("vehicle") VehicleRequest request,
+            @RequestPart("photo") MultipartFile photo
+    ) {
+        return vehicleService.updateVehicle(principal.user(), id, request, photo);
     }
 
     @PatchMapping("/{id}/status")

@@ -17,6 +17,7 @@ import {
 
 const menuItems = [
   { href: "/admin", label: "Tổng quan", icon: LayoutDashboard },
+  { href: "/admin/payments", label: "Dòng tiền & Chi trả", icon: FileCheck2, adminOnly: true },
   { href: "/admin/users", label: "Tài khoản", icon: Users, adminOnly: true },
   { href: "/admin/car-models", label: "Dòng xe", icon: Car, adminOnly: true },
   { href: "/admin/features", label: "Tiện nghi", icon: Sparkles, adminOnly: true },

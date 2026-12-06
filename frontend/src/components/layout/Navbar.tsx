@@ -79,6 +79,9 @@ export default function Navbar() {
           {user?.role === "HOST" && <Link href="/host/vehicles" className={linkClass("/host/vehicles")}>
             Chủ xe
           </Link>}
+          {user?.role === "HOST" && <Link href="/host/earnings" className={linkClass("/host/earnings")}>
+            Doanh thu
+          </Link>}
           {(user?.role === "ADMIN" || user?.role === "STAFF") && <Link href="/admin" className={linkClass("/admin")}>
             Quản trị
           </Link>}

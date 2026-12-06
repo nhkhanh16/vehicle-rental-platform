@@ -132,7 +132,23 @@ export async function togglePromotionStatus(user: User, id: number): Promise<Pro
 export const DEMO_DELIVERY_KM = 5;
 
 export function canDeliver(vehicle: Vehicle) {
-  return vehicle.pricing.maxDeliveryKm >= DEMO_DELIVERY_KM;
+  return vehicle.pricing.maxDeliveryKm > 0;
+}
+
+export function getDeliveryDistanceKm(
+  fromLat: number,
+  fromLng: number,
+  toLat: number,
+  toLng: number,
+) {
+  const radians = (degrees: number) => degrees * Math.PI / 180;
+  const latDelta = radians(toLat - fromLat);
+  const lngDelta = radians(toLng - fromLng);
+  const startLat = radians(fromLat);
+  const endLat = radians(toLat);
+  const a = Math.sin(latDelta / 2) ** 2
+    + Math.cos(startLat) * Math.cos(endLat) * Math.sin(lngDelta / 2) ** 2;
+  return 6371.0088 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 interface PricingInput {
@@ -140,6 +156,7 @@ interface PricingInput {
   pickupTime: string;
   returnTime: string;
   deliveryType: DeliveryType;
+  deliveryLocation?: { lat: number; lng: number; address: string };
   promoCode?: string;
 }
 
@@ -155,8 +172,11 @@ export function calculateBookingPrice(params: PricingInput, promotions = getProm
     if (date.getUTCDay() === 0 || date.getUTCDay() === 6) weekendDays++;
   }
   const weekendSurcharge = Math.round(weekendDays * price.baseDailyPrice * price.weekendSurchargePct / 100);
+  const deliveryDistance = params.deliveryLocation && params.vehicle.lat != null && params.vehicle.lng != null
+    ? getDeliveryDistanceKm(params.vehicle.lat, params.vehicle.lng, params.deliveryLocation.lat, params.deliveryLocation.lng)
+    : DEMO_DELIVERY_KM;
   const deliveryFee = days && params.deliveryType === "DELIVERY" && canDeliver(params.vehicle)
-    ? DEMO_DELIVERY_KM * price.deliveryFeePerKm : 0;
+    ? Math.round(deliveryDistance * price.deliveryFeePerKm) : 0;
 
   let discountAmount = 0;
   let promoError: string | undefined;
@@ -178,10 +198,9 @@ export function calculateBookingPrice(params: PricingInput, promotions = getProm
     }
   }
 
-  const platformFee = Math.round(rentalSubtotal * 0.05);
-  const totalAmount = rentalSubtotal + weekendSurcharge + deliveryFee + platformFee - discountAmount;
+  const totalAmount = rentalSubtotal + weekendSurcharge + deliveryFee - discountAmount;
   const onlineHoldAmount = Math.round(totalAmount * price.reservationDepositPct / 100);
-  return { days, rentalSubtotal, weekendSurcharge, deliveryFee, discountAmount, platformFee,
+  return { days, rentalSubtotal, weekendSurcharge, deliveryFee, discountAmount, platformFee: 0,
     totalAmount, onlineHoldAmount, directPayAmount: totalAmount - onlineHoldAmount, promoError };
 }
 
@@ -198,6 +217,8 @@ interface BookingPriceApiDto {
 }
 
 interface BookingApiDto {
+  holdExpiresAt: string | null;
+  holdActive: boolean;
   id: number;
   bookingCode: string;
   renterId: number;
@@ -214,6 +235,9 @@ interface BookingApiDto {
   hostName: string;
   licensePlate?: string | null;
   pickupAddress?: string | null;
+  deliveryAddress?: string | null;
+  deliveryLat?: number | null;
+  deliveryLng?: number | null;
 }
 
 interface ContractApiDto extends Omit<RentalContract, "hostConfirmedAt" | "renterConfirmedAt"> {
@@ -239,8 +263,13 @@ function mapBooking(dto: BookingApiDto): Booking {
     vehicleId: dto.vehicleId,
     vehicleTitle: dto.vehicleTitle,
     vehicleImage: "",
+    holdExpiresAt: dto.holdExpiresAt,
+    holdActive: dto.holdActive,
     licensePlate: dto.licensePlate ?? "",
     pickupAddress: dto.pickupAddress ?? undefined,
+    deliveryAddress: dto.deliveryAddress ?? undefined,
+    deliveryLat: dto.deliveryLat ?? undefined,
+    deliveryLng: dto.deliveryLng ?? undefined,
     pickupTime: dto.pickupTime,
     returnTime: dto.returnTime,
     deliveryType: dto.deliveryType,
@@ -295,13 +324,31 @@ export async function getBookingQuote(
   deliveryType: DeliveryType,
   promoCode?: string,
   signal?: AbortSignal,
+  deliveryLocation?: { lat: number; lng: number; address: string },
 ) {
   if (DEMO_MODE) {
-    return calculateBookingPrice({ vehicle, pickupTime, returnTime, deliveryType, promoCode });
+    if (deliveryType === "DELIVERY" && deliveryLocation) {
+      if (vehicle.lat == null || vehicle.lng == null) throw new Error("Xe chưa có tọa độ để tính phạm vi giao.");
+      const distance = getDeliveryDistanceKm(vehicle.lat, vehicle.lng, deliveryLocation.lat, deliveryLocation.lng);
+      if (distance > vehicle.pricing.maxDeliveryKm) {
+        throw new Error(`Vị trí giao xe vượt quá bán kính ${vehicle.pricing.maxDeliveryKm} km của chủ xe.`);
+      }
+    }
+    return calculateBookingPrice({ vehicle, pickupTime, returnTime, deliveryType, deliveryLocation, promoCode });
   }
   const quote = await apiRequest<BookingPriceApiDto>("/bookings/quote", {
     method: "POST",
-    body: JSON.stringify({ vehicleId: vehicle.id, pickupTime, returnTime, deliveryType }),
+    body: JSON.stringify({
+      vehicleId: vehicle.id,
+      pickupTime,
+      returnTime,
+      deliveryType,
+      ...(deliveryType === "DELIVERY" && deliveryLocation ? {
+        deliveryAddress: deliveryLocation.address,
+        deliveryLat: deliveryLocation.lat,
+        deliveryLng: deliveryLocation.lng,
+      } : {}),
+    }),
     signal,
   });
   return {
@@ -379,8 +426,9 @@ export async function createBooking(user: User, payload: CreateBookingInput): Pr
     if (user.status !== "ACTIVE" || (user.role !== "RENTER" && user.role !== "HOST")) {
       throw new Error("Tài khoản này không thể đặt xe.");
     }
-    if (payload.deliveryType !== "SELF_PICKUP") {
-      throw new Error("API đặt xe hiện chỉ hỗ trợ tự nhận xe.");
+    if (payload.deliveryType === "DELIVERY" &&
+        (!payload.deliveryLocation || !payload.deliveryLocation.address.trim())) {
+      throw new Error("Chọn vị trí giao xe hợp lệ trên bản đồ.");
     }
     const booking = await apiRequest<BookingApiDto>("/bookings", {
       method: "POST",
@@ -389,6 +437,11 @@ export async function createBooking(user: User, payload: CreateBookingInput): Pr
         pickupTime: payload.pickupTime,
         returnTime: payload.returnTime,
         deliveryType: payload.deliveryType,
+        ...(payload.deliveryType === "DELIVERY" && payload.deliveryLocation ? {
+          deliveryAddress: payload.deliveryLocation.address,
+          deliveryLat: payload.deliveryLocation.lat,
+          deliveryLng: payload.deliveryLocation.lng,
+        } : {}),
       }),
     });
     return mapBooking(booking);
@@ -402,9 +455,17 @@ export async function createBooking(user: User, payload: CreateBookingInput): Pr
       }
       const error = bookingError(vehicle, payload.pickupTime, payload.returnTime, state.bookings);
       if (error) throw new Error(error);
-      const address = payload.deliveryAddress?.trim();
-      if (payload.deliveryType === "DELIVERY" && (!canDeliver(vehicle) || !address)) {
-        throw new Error("Hãy chọn hình thức giao xe phù hợp và nhập địa chỉ nhận xe.");
+      if (payload.deliveryType === "DELIVERY" && (!canDeliver(vehicle) || !payload.deliveryLocation?.address.trim())) {
+        throw new Error("Hãy chọn hình thức giao xe phù hợp và vị trí trên bản đồ.");
+      }
+      if (payload.deliveryType === "DELIVERY") {
+        if (vehicle.lat == null || vehicle.lng == null || !payload.deliveryLocation) {
+          throw new Error("Xe hoặc điểm giao chưa có tọa độ hợp lệ.");
+        }
+        const distance = getDeliveryDistanceKm(vehicle.lat, vehicle.lng, payload.deliveryLocation.lat, payload.deliveryLocation.lng);
+        if (distance > vehicle.pricing.maxDeliveryKm) {
+          throw new Error(`Vị trí giao xe vượt quá bán kính ${vehicle.pricing.maxDeliveryKm} km của chủ xe.`);
+        }
       }
       const price = calculateBookingPrice({ ...payload, vehicle }, state.promotions);
       if (price.promoError) throw new Error(price.promoError);
@@ -419,7 +480,10 @@ export async function createBooking(user: User, payload: CreateBookingInput): Pr
         vehicleId: vehicle.id, vehicleTitle: vehicle.brandName + " " + vehicle.modelName + " (" + vehicle.manufactureYear + ")",
         vehicleImage: vehicle.images.find((image) => image.isPrimary)?.imageUrl ?? vehicle.images[0]?.imageUrl ?? "",
         licensePlate: vehicle.licensePlate ?? "", pickupTime: payload.pickupTime, returnTime: payload.returnTime,
-        deliveryType: payload.deliveryType, deliveryAddress: payload.deliveryType === "DELIVERY" ? address : undefined,
+        deliveryType: payload.deliveryType,
+        deliveryAddress: payload.deliveryType === "DELIVERY" ? payload.deliveryLocation?.address.trim() : undefined,
+        deliveryLat: payload.deliveryType === "DELIVERY" ? payload.deliveryLocation?.lat : undefined,
+        deliveryLng: payload.deliveryType === "DELIVERY" ? payload.deliveryLocation?.lng : undefined,
         promotionCode, status: "CONFIRMED", createdAt: new Date().toISOString(),
       };
       state.bookings.unshift(booking);
@@ -445,16 +509,22 @@ function ownedBooking(state: RentalState, id: number, user: User) {
 }
 
 export function canCancelBooking(booking: Booking, user: User) {
-  const allowedStatus = DEMO_MODE
-    ? booking.status === "CONFIRMED" || booking.status === "PENDING_PAYMENT"
-    : booking.status === "PENDING_PAYMENT";
-  return getBookingRole(booking, user) === "RENTER" && allowedStatus &&
-    rentalTime(booking.pickupTime) > Date.now();
+  const role = getBookingRole(booking, user);
+  if (role === "RENTER") {
+    const allowedStatus = booking.status === "CONFIRMED" || booking.status === "PENDING_PAYMENT";
+    return allowedStatus && (!DEMO_MODE || rentalTime(booking.pickupTime) > Date.now());
+  }
+  if (role === "HOST") {
+    return booking.status === "CONFIRMED";
+  }
+  return false;
 }
 
 export async function cancelBooking(id: number, user: User): Promise<void> {
   if (!DEMO_MODE) {
-    await apiRequest<BookingApiDto>(`/bookings/${id}/cancel`, { method: "POST" });
+    const role = user.role;
+    const endpoint = role === "HOST" ? `/host/bookings/${id}/cancel` : `/bookings/${id}/cancel`;
+    await apiRequest<BookingApiDto>(endpoint, { method: "POST" });
     return;
   }
   return transact((state) => {
@@ -517,6 +587,146 @@ export async function getBookingDetails(id: number, user: User, signal?: AbortSi
     handovers: state.handovers.filter((entry) => entry.bookingId === id),
     review: state.reviews.find((entry) => entry.bookingId === id && entry.vehicleId === booking.vehicleId),
   };
+}
+
+export interface PaymentConfig {
+  simulationEnabled: boolean;
+  vnpayEnabled: boolean;
+}
+
+export interface VnpayCreateResponse {
+  paymentId: number;
+  bookingId: number;
+  txnRef: string;
+  amount: number;
+  paymentUrl: string;
+}
+
+export interface VnpayResultResponse {
+  paymentId: number;
+  bookingId: number;
+  bookingStatus: BookingStatus;
+  paymentStatus: "PENDING" | "COMPLETED" | "FAILED";
+  txnRef: string;
+  gatewayTransactionId: string | null;
+  amount: number;
+  responseCode: string;
+  message: string;
+}
+
+export async function getPaymentConfig(signal?: AbortSignal): Promise<PaymentConfig> {
+  if (DEMO_MODE) return { simulationEnabled: true, vnpayEnabled: false };
+  return apiRequest<PaymentConfig>("/payments/config", { signal });
+}
+
+export async function createVnpayPayment(bookingId: number): Promise<VnpayCreateResponse> {
+  if (DEMO_MODE) throw new Error("VNPay chỉ khả dụng khi tắt chế độ demo.");
+  return apiRequest<VnpayCreateResponse>("/payments/vnpay", {
+    method: "POST",
+    body: JSON.stringify({ bookingId }),
+  });
+}
+
+export async function quickMockPayment(bookingId: number): Promise<{ id: number; status: string; gatewayTransactionId: string | null }> {
+  if (DEMO_MODE) throw new Error("API này chỉ dùng khi chạy backend thật.");
+  return apiRequest("/payments/mock", {
+    method: "POST",
+    body: JSON.stringify({ bookingId }),
+  });
+}
+
+export interface HostEarningItem {
+  bookingId: number;
+  bookingCode: string;
+  vehicleTitle: string;
+  pickupTime: string;
+  returnTime: string;
+  totalAmount: number;
+  onlineHoldAmount: number;
+  directPayAmount: number;
+  platformFee: number;
+  payoutAmount: number;
+  payoutStatus: "ELIGIBLE" | "PENDING" | "COMPLETED" | "NOT_APPLICABLE" | "FAILED";
+  payoutTransactionId: number | null;
+  payoutGateway: "MOCK" | "VNPAY" | null;
+  gatewayTransactionId: string | null;
+}
+
+export async function getHostEarnings(signal?: AbortSignal): Promise<HostEarningItem[]> {
+  if (DEMO_MODE) return [];
+  return apiRequest<HostEarningItem[]>("/payments/host/earnings", { signal });
+}
+
+export async function requestHostPayout(bookingId: number): Promise<{ id: number; status: string }> {
+  if (DEMO_MODE) throw new Error("Chức năng này chỉ khả dụng khi kết nối backend.");
+  return apiRequest("/payments/host/payout-requests", {
+    method: "POST",
+    body: JSON.stringify({ bookingId }),
+  });
+}
+
+export interface AdminPaymentSummary {
+  totalInflow: number;
+  escrowHeld: number;
+  totalOutflowCompleted: number;
+  totalOutflowPending: number;
+  netRevenue: number;
+}
+
+export interface AdminTransactionItem {
+  id: number;
+  bookingId: number;
+  bookingCode: string;
+  userId: number;
+  userName: string;
+  type: "DEPOSIT" | "REFUND" | "HOST_PAYOUT";
+  gateway: "MOCK" | "VNPAY";
+  amount: number;
+  status: "PENDING" | "COMPLETED" | "FAILED";
+  gatewayTransactionId: string | null;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export async function getAdminPaymentSummary(signal?: AbortSignal): Promise<AdminPaymentSummary> {
+  return apiRequest<AdminPaymentSummary>("/admin/payments/summary", { signal });
+}
+
+export async function getAdminTransactions(
+  filters: { type?: string; status?: string; bookingCode?: string; gatewayTxId?: string },
+  signal?: AbortSignal,
+): Promise<AdminTransactionItem[]> {
+  const params = new URLSearchParams();
+  if (filters.type) params.set("type", filters.type);
+  if (filters.status) params.set("status", filters.status);
+  if (filters.bookingCode?.trim()) params.set("bookingCode", filters.bookingCode.trim());
+  if (filters.gatewayTxId?.trim()) params.set("gatewayTxId", filters.gatewayTxId.trim());
+  const qs = params.toString();
+  return apiRequest<AdminTransactionItem[]>(`/admin/payments/transactions${qs ? `?${qs}` : ""}`, { signal });
+}
+
+export async function approveAdminPayout(txId: number, gatewayTransactionId?: string): Promise<void> {
+  await apiRequest(`/admin/payments/transactions/${txId}/approve`, {
+    method: "POST",
+    body: JSON.stringify({ gatewayTransactionId: gatewayTransactionId?.trim() || null }),
+  });
+}
+
+export async function createAdminPayoutVnpay(txId: number): Promise<VnpayCreateResponse> {
+  return apiRequest<VnpayCreateResponse>(`/admin/payments/transactions/${txId}/vnpay`, {
+    method: "POST",
+  });
+}
+
+export async function verifyAdminPayoutVnpayReturn(queryString: string, signal?: AbortSignal): Promise<VnpayResultResponse> {
+  const qs = queryString.startsWith("?") ? queryString : `?${queryString}`;
+  return apiRequest<VnpayResultResponse>(`/admin/payments/vnpay/return${qs}`, { signal });
+}
+
+export async function verifyVnpayReturn(queryString: string, signal?: AbortSignal): Promise<VnpayResultResponse> {
+  if (DEMO_MODE) throw new Error("VNPay chỉ khả dụng khi tắt chế độ demo.");
+  const qs = queryString.startsWith("?") ? queryString : `?${queryString}`;
+  return apiRequest<VnpayResultResponse>(`/payments/vnpay/return${qs}`, { signal });
 }
 
 export async function createContract(

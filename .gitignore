@@ -10,6 +10,7 @@
 out/
 backend/target/
 backend/data/kyc/
+backend/data/vehicles/
 
 ### OS ###
 .DS_Store

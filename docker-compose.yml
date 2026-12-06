@@ -16,16 +16,19 @@ services:
 
   backend:
     build: ./backend
-    container_name: app_backend
+    container_name: app_backend12
     env_file:
       - ./backend/.env
     environment:
       DB_HOST: postgres
       KYC_STORAGE_DIRECTORY: /var/lib/app/kyc
+      VEHICLE_IMAGE_STORAGE_DIRECTORY: /var/lib/app/vehicles
+      GEOAPIFY_API_KEY: ${GEOAPIFY_API_KEY:-}
     ports:
       - "8080:8080"
     volumes:
       - kyc_data:/var/lib/app/kyc
+      - vehicle_image_data:/var/lib/app/vehicles
     depends_on:
       postgres:
         condition: service_healthy
@@ -37,6 +40,7 @@ services:
       NEXT_PUBLIC_API_URL: http://backend:8080/api/v1
       NEXT_PUBLIC_DEMO_MODE: ${NEXT_PUBLIC_DEMO_MODE:-false}
       NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-}
+      NEXT_PUBLIC_GEOAPIFY_MAP_KEY: ${NEXT_PUBLIC_GEOAPIFY_MAP_KEY:-}
     ports:
       - "3000:3000"
     depends_on:
@@ -45,3 +49,4 @@ services:
 volumes:
   postgres_data:
   kyc_data:
+  vehicle_image_data:

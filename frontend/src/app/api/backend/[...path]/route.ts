@@ -5,6 +5,8 @@ const SESSION_COOKIE = "goride_session";
 const COOKIE_PATH = "/api/backend";
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api/v1").replace(/\/+$/, "");
 const NO_STORE = { "Cache-Control": "no-store" };
+const VEHICLE_IMAGE_PATH = /^vehicles\/images\/[a-f0-9]{32}\.(?:jpg|png)$/;
+const HOST_VEHICLE_FORM_PATH = /^host\/vehicles(?:\/[1-9]\d*)?$/;
 
 function errorResponse(message: string, status: number) {
   return NextResponse.json({ message }, { status, headers: NO_STORE });
@@ -17,6 +19,13 @@ function isAllowed(path: string, method: string) {
       return [
         "auth/me",
         "health",
+        "payments/config",
+        "payments/pending",
+        "payments/vnpay/return",
+        "payments/host/earnings",
+        "admin/payments/summary",
+        "admin/payments/transactions",
+        "admin/payments/vnpay/return",
         "car-models",
         "features",
         "vehicles",
@@ -29,6 +38,7 @@ function isAllowed(path: string, method: string) {
         "admin/kyc-documents",
         "notifications",
       ].includes(path) ||
+        VEHICLE_IMAGE_PATH.test(path) ||
         new RegExp(`^(?:vehicles/${id}(?:/availability|/reviews)?|host/vehicles/${id}(?:/availability-blocks)?|admin/vehicles/${id}|bookings/${id}(?:/contract|/handovers|/review)?|host/bookings/${id}|kyc-documents/${id}/images/(?:front|back))$`).test(path);
     case "PATCH":
       return new RegExp(`^(?:admin/users/${id}/status|admin/kyc-documents/${id}/review|admin/vehicles/${id}/review|host/vehicles/${id}/status|notifications/${id}/read|notifications/read-all)$`).test(path);
@@ -46,11 +56,17 @@ function isAllowed(path: string, method: string) {
         "car-models",
         "features",
         "users/me/kyc-documents",
+        "payments",
+        "payments/mock",
+        "payments/vnpay",
+        "payments/host/payout-requests",
         "bookings/quote",
         "bookings",
+        "maps/reverse-geocode",
+        "maps/autocomplete",
         "host/vehicles",
       ].includes(path) ||
-        new RegExp(`^(?:bookings/${id}/(?:cancel|contract|contract/sign|handovers|handovers/${id}/confirm|reviews)|host/vehicles/${id}/availability-blocks)$`).test(path);
+        new RegExp(`^(?:payments/${id}/mock-confirm|admin/payments/transactions/${id}/(?:approve|vnpay)|host/bookings/${id}/cancel|bookings/${id}/(?:cancel|contract|contract/sign|handovers|handovers/${id}/confirm|reviews)|host/vehicles/${id}/availability-blocks)$`).test(path);
     default:
       return false;
   }
@@ -85,28 +101,34 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
   }
 
   const headers = new Headers({ Accept: "application/json" });
+  const isVehicleImage = method === "GET" && VEHICLE_IMAGE_PATH.test(path);
   const publicGet = method === "GET" && (
+    isVehicleImage ||
     ["health", "car-models", "features", "vehicles"].includes(path) ||
     new RegExp(`^vehicles/${id}(?:/availability|/reviews)?$`).test(path)
   );
   const publicPost = method === "POST" && path === "bookings/quote";
   const publicAuth = path.startsWith("auth/") && path !== "auth/me" && path !== "auth/logout";
   const requiresSession = !publicGet && !publicPost && !publicAuth;
-  if (requiresSession) {
-    const token = request.cookies.get(SESSION_COOKIE)?.value;
-    if (!token) return errorResponse("Vui lòng đăng nhập để tiếp tục.", 401);
-    headers.set("Authorization", "Bearer " + token);
-  }
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
+  if (requiresSession && !token) return errorResponse("Vui lòng đăng nhập để tiếp tục.", 401);
+  if (token && (requiresSession || isVehicleImage)) headers.set("Authorization", "Bearer " + token);
 
   let body: BodyInit | undefined;
+  let duplex: "half" | undefined;
   if (method === "POST" || method === "PUT" || method === "PATCH") {
-    const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+    const rawContentType = request.headers.get("content-type") ?? "";
+    const contentType = rawContentType.split(";")[0].trim().toLowerCase();
     const bodylessAction = method === "POST" && !contentType &&
-      new RegExp(`^bookings/${id}/(?:cancel|contract/sign|handovers/${id}/confirm)$`).test(path);
+      new RegExp(`^(?:payments/${id}/mock-confirm|admin/payments/transactions/${id}/(?:approve|vnpay)|host/bookings/${id}/cancel|bookings/${id}/(?:cancel|contract/sign|handovers/${id}/confirm))$`).test(path);
     if (bodylessAction) {
       body = undefined;
     } else if (contentType === "multipart/form-data" && path === "users/me/kyc-documents") {
       body = await request.formData();
+    } else if (contentType === "multipart/form-data" && HOST_VEHICLE_FORM_PATH.test(path)) {
+      headers.set("Content-Type", rawContentType);
+      body = request.body ?? undefined;
+      duplex = "half";
     } else {
       if (contentType !== "application/json") return errorResponse("Dữ liệu phải ở dạng JSON.", 415);
       headers.set("Content-Type", "application/json");
@@ -115,14 +137,16 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
   }
 
   try {
-    const upstream = await fetch(API_BASE_URL + "/" + path + request.nextUrl.search, {
+    const options: RequestInit & { duplex?: "half" } = {
       method,
       headers,
       body,
+      duplex,
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(10000),
-    });
+      signal: AbortSignal.timeout(duplex ? 60000 : 10000),
+    };
+    const upstream = await fetch(API_BASE_URL + "/" + path + request.nextUrl.search, options);
 
     const isSessionLogin = path === "auth/login" || path === "auth/admin/login" || path === "auth/google";
     if (isSessionLogin && upstream.ok) {
@@ -137,6 +161,7 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
     const responseHeaders = new Headers(NO_STORE);
     const contentType = upstream.headers.get("content-type");
     if (contentType) responseHeaders.set("Content-Type", contentType);
+    if (isVehicleImage) responseHeaders.set("X-Content-Type-Options", "nosniff");
     return new NextResponse(upstream.body, { status: upstream.status, headers: responseHeaders });
   } catch {
     return errorResponse("Không thể kết nối với máy chủ dịch vụ. Vui lòng thử lại.", 502);

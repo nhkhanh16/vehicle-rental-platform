@@ -12,6 +12,7 @@ export default function RegisterPage() {
   const { login, register } = useAuth();
   const { showToast } = useToast();
   const [phone, setPhone] = useState("");
+  const [role, setRole] = useState<"RENTER" | "HOST">("RENTER");
   const [fullName, setFullName] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -50,11 +51,12 @@ export default function RegisterPage() {
         fullName: normalizedName,
         password,
         confirmPassword,
+        role,
       });
       try {
         await login(normalizedPhone, password);
         showToast("Đăng ký tài khoản thành công!");
-        router.replace("/");
+        router.replace(role === "HOST" ? "/host/vehicles" : "/");
       } catch {
         showToast("Tài khoản đã được tạo. Vui lòng đăng nhập.");
         router.replace("/login");
@@ -85,6 +87,14 @@ export default function RegisterPage() {
       )}
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        <label className="block text-sm font-medium text-slate-700">
+          Lo?i t?i kho?n
+          <select value={role} onChange={(event) => setRole(event.target.value as "RENTER" | "HOST")}
+            className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5">
+            <option value="RENTER">Kh?ch thu? xe</option>
+            <option value="HOST">Ch? xe (c? th? cho thu? v? thu? xe)</option>
+          </select>
+        </label>
         <div>
           <label
             htmlFor="register-phone"

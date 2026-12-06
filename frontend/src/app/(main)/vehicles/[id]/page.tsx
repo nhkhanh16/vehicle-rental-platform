@@ -418,10 +418,6 @@ function VehicleDetail({ id, searchParams }: { id: number; searchParams: URLSear
                     <span>{formatVND(quote.deliveryFee)}</span>
                   </div>
                 )}
-                <div className="flex justify-between">
-                  <span className="text-slate-600">Phí dịch vụ</span>
-                  <span>{formatVND(quote.platformFee)}</span>
-                </div>
                 <div className="flex justify-between border-t border-slate-100 pt-2 text-base font-bold">
                   <span>Tổng tạm tính</span>
                   <span className="text-emerald-600">{formatVND(quote.totalAmount)}</span>

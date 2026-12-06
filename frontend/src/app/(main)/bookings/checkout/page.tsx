@@ -7,12 +7,12 @@ import { CheckCircle2, CreditCard, Tag } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { useToast } from "@/components/providers/ToastProvider";
+import LocationPicker, { type SelectedLocation } from "@/components/maps/LocationPicker";
 import {
   canDeliver,
   createBooking,
   getBookingQuote,
   getBookingError,
-  DEMO_DELIVERY_KM,
 } from "@/services/bookingService";
 import { getVehicleById } from "@/services/vehicleService";
 import type { DeliveryType, Vehicle } from "@/types/rental";
@@ -42,8 +42,8 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
     searchParams.get("return") || defaults.return
   );
   const [deliveryType, setDeliveryType] = useState<DeliveryType>(() =>
-    DEMO_MODE && searchParams.get("deliveryType") === "DELIVERY" ? "DELIVERY" : "SELF_PICKUP");
-  const [deliveryAddress, setDeliveryAddress] = useState("");
+    searchParams.get("deliveryType") === "DELIVERY" ? "DELIVERY" : "SELF_PICKUP");
+  const [deliveryLocation, setDeliveryLocation] = useState<SelectedLocation | null>(null);
   const [promoCode, setPromoCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [quoteResult, setQuoteResult] = useState<{
@@ -71,11 +71,23 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
   const effectiveDeliveryType = deliveryType === "DELIVERY" && vehicle && canDeliver(vehicle) ? "DELIVERY" : "SELF_PICKUP";
 
   const bookingError = vehicle ? getBookingError(vehicle, pickupTime, returnTime) : null;
-  const quoteKey = JSON.stringify([vehicleId, pickupTime, returnTime, effectiveDeliveryType, DEMO_MODE ? promoCode : ""]);
+  const quoteKey = JSON.stringify([
+    vehicleId, pickupTime, returnTime, effectiveDeliveryType, DEMO_MODE ? promoCode : "",
+    effectiveDeliveryType === "DELIVERY" ? deliveryLocation : null,
+  ]);
   useEffect(() => {
     if (!vehicle || bookingError) return;
+    if (effectiveDeliveryType === "DELIVERY" &&
+        (!deliveryLocation || !deliveryLocation.address.trim() ||
+          !Number.isFinite(deliveryLocation.lat) || !Number.isFinite(deliveryLocation.lng))) {
+      setQuoteResult(undefined);
+      return;
+    }
     const controller = new AbortController();
-    getBookingQuote(vehicle, pickupTime, returnTime, effectiveDeliveryType, DEMO_MODE ? promoCode : undefined, controller.signal)
+    getBookingQuote(
+      vehicle, pickupTime, returnTime, effectiveDeliveryType,
+      DEMO_MODE ? promoCode : undefined, controller.signal, deliveryLocation ?? undefined,
+    )
       .then((quote) => setQuoteResult({ key: quoteKey, quote }))
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
@@ -83,12 +95,16 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
         }
       });
     return () => controller.abort();
-  }, [vehicle, pickupTime, returnTime, effectiveDeliveryType, promoCode, bookingError, quoteKey]);
+  }, [vehicle, pickupTime, returnTime, effectiveDeliveryType, promoCode, deliveryLocation, bookingError, quoteKey]);
 
   const currentQuote = quoteResult?.key === quoteKey ? quoteResult : undefined;
   const calc = currentQuote?.quote;
   const quoteError = currentQuote?.error ?? "";
-  const quoteLoading = Boolean(vehicle && !bookingError && !currentQuote);
+  const needsDeliveryPoint = effectiveDeliveryType === "DELIVERY";
+  const deliveryPointReady = deliveryLocation !== null &&
+    Boolean(deliveryLocation.address.trim()) &&
+    Number.isFinite(deliveryLocation.lat) && Number.isFinite(deliveryLocation.lng);
+  const quoteLoading = Boolean(vehicle && !bookingError && (!needsDeliveryPoint || deliveryPointReady) && !currentQuote);
 
   if (vehicleLoading) return <p className="p-8 text-center" role="status">Đang tải thông tin đặt xe...</p>;
   if (vehicleError) return <p className="p-8 text-center text-sm text-rose-700" role="alert">Không tải được xe: {vehicleError}</p>;
@@ -119,13 +135,16 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
       router.push("/login?" + new URLSearchParams({ next: "/bookings/checkout?" + booking }));
       return;
     }
-    if (effectiveDeliveryType === "DELIVERY" && !deliveryAddress.trim()) {
-      showToast("Vui lòng nhập địa chỉ giao xe.", "error");
+    if (effectiveDeliveryType === "DELIVERY" && !deliveryPointReady) {
+      showToast("Hãy chọn vị trí và địa chỉ giao xe trên bản đồ.", "error");
       return;
     }
     setSubmitting(true);
     try {
-      const created = await createBooking(user, { vehicleId, pickupTime, returnTime, deliveryType: effectiveDeliveryType, deliveryAddress, promoCode });
+      const created = await createBooking(user, {
+        vehicleId, pickupTime, returnTime, deliveryType: effectiveDeliveryType,
+        deliveryLocation: deliveryLocation ?? undefined, promoCode,
+      });
       showToast(DEMO_MODE ? `Đã tạo đơn mô phỏng ${created.bookingCode}.` : `Đã tạo đơn ${created.bookingCode}, đang chờ thanh toán.`);
       router.push(`/bookings/${created.id}`);
     } catch (error) {
@@ -142,7 +161,7 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
       <p className="mt-1 text-sm text-slate-500">
         Kiểm tra lịch trình và báo giá trước khi tạo đơn{DEMO_MODE ? " mô phỏng." : "."}
       </p>
-      {!DEMO_MODE && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">Đơn tạo mới sẽ ở trạng thái chờ thanh toán. Cổng thanh toán chưa được tích hợp.</p>}
+      {!DEMO_MODE && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">Đơn tạo mới sẽ ở trạng thái chờ thanh toán cọc (giữ chỗ tối đa 15 phút); bạn có thể thanh toán qua VNPay ngay sau khi tạo đơn.</p>}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
@@ -197,7 +216,7 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
               </div>
             </div>
 
-            {DEMO_MODE ? <div>
+            <div>
               <label htmlFor="checkout-delivery" className="mb-1 block text-xs font-medium text-slate-500">
                 Hình thức giao nhận
               </label>
@@ -214,22 +233,15 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
                 </option>
                 {canDeliver(vehicle) && <option value="DELIVERY">Giao xe tận nơi</option>}
               </select>
-            </div> : <p className="text-sm text-slate-600">Hình thức nhận xe: tự nhận tại {vehicle.district}.</p>}
+            </div>
 
-            {DEMO_MODE && effectiveDeliveryType === "DELIVERY" && (
-              <div>
-                <label htmlFor="checkout-address" className="mb-1 block text-xs font-medium text-slate-500">
-                  Địa chỉ giao xe *
-                </label>
-                <input
-                  type="text"
-                  id="checkout-address"
-                  placeholder="Nhập địa chỉ nhận xe..."
-                  value={deliveryAddress}
-                  onChange={(e) => setDeliveryAddress(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
-                />
-              </div>
+            {effectiveDeliveryType === "DELIVERY" && (
+              <LocationPicker
+                label="Chọn vị trí giao xe"
+                city={vehicle.city}
+                value={deliveryLocation}
+                onChange={setDeliveryLocation}
+              />
             )}
           </div>
 
@@ -270,19 +282,15 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
                   <span className="text-slate-500">Tiền thuê ({calc.days} ngày)</span>
                   <span>{formatVND(calc.rentalSubtotal)}</span>
                 </div>
-                {DEMO_MODE && calc.deliveryFee > 0 && (
+                {calc.deliveryFee > 0 && (
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Phí giao xe ({DEMO_DELIVERY_KM} km mẫu)</span>
+                    <span className="text-slate-500">Phí giao xe</span>
                     <span>{formatVND(calc.deliveryFee)}</span>
                   </div>
                 )}
                 {calc.weekendSurcharge > 0 && <div className="flex justify-between">
                   <span className="text-slate-500">Phụ phí cuối tuần</span><span>{formatVND(calc.weekendSurcharge)}</span>
                 </div>}
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Phí dịch vụ</span>
-                  <span>{formatVND(calc.platformFee)}</span>
-                </div>
                 {DEMO_MODE && calc.discountAmount > 0 && (
                   <div className="flex justify-between text-emerald-600">
                     <span>Giảm giá</span><span>-{formatVND(calc.discountAmount)}</span>

@@ -42,7 +42,6 @@ import java.util.UUID;
 public class BookingService {
     private static final int HOLD_MINUTES = 15;
     private static final ZoneId BOOKING_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
-    private static final BigDecimal PLATFORM_RATE = new BigDecimal("0.05");
     private static final BigDecimal ZERO_AMOUNT = BigDecimal.ZERO.setScale(2);
     private static final Set<BookingStatus> BLOCKING_BOOKING_STATUSES = Set.of(
             BookingStatus.CONFIRMED, BookingStatus.IN_PROGRESS
@@ -56,6 +55,10 @@ public class BookingService {
     private final VehicleAvailabilityBlockRepository blocks;
     private final PaymentTransactionRepository payments;
     private final NotificationService notifications;
+    private final com.nhkhanh.backend.repository.BookingStatusLogRepository statusLogs;
+    private final KycService kyc;
+    private final GeoapifyService geoapify;
+
 
     @Transactional(readOnly = true)
     public boolean isAvailable(Long vehicleId, LocalDateTime pickupTime, LocalDateTime returnTime) {
@@ -70,8 +73,9 @@ public class BookingService {
         LocalDateTime now = now();
         RentalPeriod period = validateRequest(request, now);
         Vehicle vehicle = findActiveVehicle(request.vehicleId());
+        BigDecimal deliveryFee = calculateDeliveryFee(vehicle, request);
         requireAvailable(vehicle.getId(), period, now);
-        return calculatePrice(vehicle, period);
+        return calculatePrice(vehicle, period, deliveryFee);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -85,8 +89,12 @@ public class BookingService {
         if (vehicle.getHost().getId().equals(renter.getId())) {
             throw new BookingConflictException("A host cannot rent their own vehicle");
         }
+        BigDecimal deliveryFee = calculateDeliveryFee(vehicle, request);
+        kyc.requireApprovedDocuments(renter.getId());
         requireAvailable(vehicle.getId(), period, now);
-        BookingPrice price = calculatePrice(vehicle, period);
+        BookingPrice price = calculatePrice(vehicle, period, deliveryFee);
+        DeliveryType deliveryType = request.deliveryType() == null
+                ? DeliveryType.SELF_PICKUP : request.deliveryType();
 
         Booking booking = bookings.save(Booking.builder()
                 .bookingCode("BK-" + UUID.randomUUID().toString().replace("-", "")
@@ -95,8 +103,13 @@ public class BookingService {
                 .renter(renter)
                 .pickupTime(period.pickupTime())
                 .returnTime(period.returnTime())
+                .deliveryType(deliveryType)
+                .deliveryAddress(deliveryType == DeliveryType.DELIVERY ? request.deliveryAddress().strip() : null)
+                .deliveryLat(deliveryType == DeliveryType.DELIVERY ? request.deliveryLat() : null)
+                .deliveryLng(deliveryType == DeliveryType.DELIVERY ? request.deliveryLng() : null)
                 .rentalSubtotal(price.rentalSubtotal())
                 .weekendSurcharge(price.weekendSurcharge())
+                .deliveryFee(price.deliveryFee())
                 .platformFee(price.platformFee())
                 .totalAmount(price.totalAmount())
                 .onlineHoldAmount(price.onlineHoldAmount())
@@ -107,6 +120,13 @@ public class BookingService {
         LocalDateTime expiry = now.plusMinutes(HOLD_MINUTES);
         LocalDateTime holdUntil = expiry.isBefore(period.pickupTime()) ? expiry : period.pickupTime();
         VehicleAvailabilityBlock hold = blocks.save(new VehicleAvailabilityBlock(booking, holdUntil));
+        statusLogs.save(new com.nhkhanh.backend.entity.BookingStatusLog(booking, null, renter, "Booking created", now));
+        if (price.onlineHoldAmount().signum() == 0) {
+            booking.confirmDeposit(now);
+            hold.confirmReservation();
+            statusLogs.save(new com.nhkhanh.backend.entity.BookingStatusLog(booking, BookingStatus.PENDING_PAYMENT,
+                    renter, "No reservation deposit required", now));
+        }
         notifications.create(vehicle.getHost(), "BOOKING_CREATED", "Yêu cầu thuê xe mới",
                 "Bạn nhận được yêu cầu thuê xe " + booking.getBookingCode() + ".",
                 "BOOKING", booking.getId());
@@ -157,19 +177,76 @@ public class BookingService {
     public BookingResponse cancelMine(Long renterId, Long bookingId) {
         Booking booking = bookings.findOwnedForUpdate(bookingId, renterId)
                 .orElseThrow(() -> bookingNotFound(bookingId));
+        return cancelBookingInternal(booking, booking.getRenter(), false);
+    }
+
+    @Transactional
+    public BookingResponse cancelByHost(Long hostId, Long bookingId) {
+        Booking booking = bookings.findHostOwnedForUpdate(bookingId, hostId)
+                .orElseThrow(() -> bookingNotFound(bookingId));
+        return cancelBookingInternal(booking, booking.getVehicle().getHost(), true);
+    }
+
+    private BookingResponse cancelBookingInternal(Booking booking, User actor, boolean byHost) {
         LocalDateTime now = now();
         if (booking.getStatus() == BookingStatus.CANCELLED) return response(booking, null, now);
-        if (booking.getStatus() != BookingStatus.PENDING_PAYMENT) {
-            throw new BookingConflictException("Only bookings awaiting payment can be cancelled");
+
+        BookingStatus previousStatus = booking.getStatus();
+        if (byHost) {
+            if (previousStatus != BookingStatus.CONFIRMED) {
+                throw new BookingConflictException("Chỉ có thể hủy đơn đã xác nhận trước khi bàn giao");
+            }
+        } else if (previousStatus != BookingStatus.PENDING_PAYMENT && previousStatus != BookingStatus.CONFIRMED) {
+            throw new BookingConflictException("Only bookings awaiting payment or confirmed can be cancelled");
         }
 
         booking.cancel(now);
-        blocks.deleteByBookingIdAndBlockReason(bookingId, AvailabilityBlockReason.BOOKING_HOLD);
-        payments.findByBookingIdAndGatewayAndStatus(bookingId, PaymentTransaction.Gateway.MOCK, PaymentTransaction.Status.PENDING)
-                .ifPresent(PaymentTransaction::fail);
-        notifications.create(booking.getVehicle().getHost(), "BOOKING_CANCELLED", "Yêu cầu thuê xe đã hủy",
-                "Yêu cầu thuê xe " + booking.getBookingCode() + " đã được khách thuê hủy.",
-                "BOOKING", booking.getId());
+        String reason = byHost ? "Cancelled by host" : "Cancelled by renter";
+        statusLogs.save(new com.nhkhanh.backend.entity.BookingStatusLog(booking, previousStatus, actor, reason, now));
+
+        if (previousStatus == BookingStatus.PENDING_PAYMENT) {
+            blocks.deleteByBookingIdAndBlockReason(booking.getId(), AvailabilityBlockReason.BOOKING_HOLD);
+            payments.findAllByBookingIdAndStatus(booking.getId(), PaymentTransaction.Status.PENDING)
+                    .forEach(PaymentTransaction::fail);
+            notifications.create(booking.getVehicle().getHost(), "BOOKING_CANCELLED", "Yêu cầu thuê xe đã hủy",
+                    "Yêu cầu thuê xe " + booking.getBookingCode() + " đã được khách thuê hủy.",
+                    "BOOKING", booking.getId());
+            return response(booking, null, now);
+        }
+
+        blocks.deleteByBookingIdAndBlockReason(booking.getId(), AvailabilityBlockReason.BOOKING_CONFIRMED);
+        boolean eligibleForRefund = byHost
+                || java.time.Duration.between(now, booking.getPickupTime()).toMinutes() > 24L * 60L;
+
+        if (eligibleForRefund && booking.getOnlineHoldAmount().signum() > 0) {
+            String refundKey = "REFUND-BK" + booking.getId();
+            if (!payments.existsByIdempotencyKey(refundKey)) {
+                PaymentTransaction originalDeposit = payments.findFirstByBookingIdAndTypeAndStatusOrderByIdDesc(
+                        booking.getId(),
+                        PaymentTransaction.Type.RESERVATION_PAYMENT,
+                        PaymentTransaction.Status.COMPLETED
+                ).orElse(null);
+                PaymentTransaction.Gateway gateway = originalDeposit != null
+                        ? originalDeposit.getGateway() : PaymentTransaction.Gateway.MOCK;
+                String gatewayTxId = originalDeposit != null && originalDeposit.getGatewayTransactionId() != null
+                        ? originalDeposit.getGatewayTransactionId() : refundKey;
+                payments.save(PaymentTransaction.refund(
+                        booking, booking.getOnlineHoldAmount(), gateway, gatewayTxId, refundKey, now));
+            }
+        }
+
+        if (byHost) {
+            notifications.create(booking.getRenter(), "BOOKING_CANCELLED", "Chủ xe đã hủy đơn thuê",
+                    "Đơn " + booking.getBookingCode() + " đã bị chủ xe hủy. Tiền cọc đã được hoàn lại 100%.",
+                    "BOOKING", booking.getId());
+        } else {
+            String depositNote = eligibleForRefund
+                    ? " Khách hủy trước 24h nên được hoàn cọc 100%."
+                    : " Khách hủy trong vòng 24h nên không hoàn cọc.";
+            notifications.create(booking.getVehicle().getHost(), "BOOKING_CANCELLED", "Khách thuê đã hủy đơn",
+                    "Đơn " + booking.getBookingCode() + " đã được khách thuê hủy." + depositNote,
+                    "BOOKING", booking.getId());
+        }
         return response(booking, null, now);
     }
 
@@ -204,10 +281,34 @@ public class BookingService {
     }
 
     private RentalPeriod validateRequest(BookingRequest request, LocalDateTime now) {
-        if (request.deliveryType() == DeliveryType.DELIVERY) {
-            throw new IllegalArgumentException("Online booking currently supports self pickup");
-        }
         return validatePeriod(request.pickupTime(), request.returnTime(), now);
+    }
+
+    private BigDecimal calculateDeliveryFee(Vehicle vehicle, BookingRequest request) {
+        if (request.deliveryType() != DeliveryType.DELIVERY) return ZERO_AMOUNT;
+
+        VehiclePricingRule pricing = vehicle.getPricingRule();
+        if (pricing == null || pricing.getMaxDeliveryKm() == null || pricing.getMaxDeliveryKm() <= 0) {
+            throw new BookingConflictException("Chủ xe hiện không hỗ trợ giao xe");
+        }
+        if (request.deliveryAddress() == null || request.deliveryAddress().isBlank()
+                || request.deliveryLat() == null || request.deliveryLng() == null
+                || !Double.isFinite(request.deliveryLat()) || !Double.isFinite(request.deliveryLng())
+                || request.deliveryLat() < -90 || request.deliveryLat() > 90
+                || request.deliveryLng() < -180 || request.deliveryLng() > 180) {
+            throw new IllegalArgumentException("Chọn vị trí giao xe hợp lệ trên bản đồ.");
+        }
+
+        if (vehicle.getLat() == null || vehicle.getLng() == null) {
+            throw new BookingConflictException("Xe chưa có vị trí để tính quãng đường giao.");
+        }
+        double distanceKm = geoapify.drivingDistanceKm(vehicle.getLat(), vehicle.getLng(),
+                request.deliveryLat(), request.deliveryLng());
+        if (distanceKm > pricing.getMaxDeliveryKm()) {
+            throw new BookingConflictException("Vị trí giao xe vượt quá bán kính "
+                    + pricing.getMaxDeliveryKm() + " km của chủ xe");
+        }
+        return amount(pricing.getDeliveryFeePerKm().multiply(BigDecimal.valueOf(distanceKm)));
     }
 
     private RentalPeriod validatePeriod(LocalDateTime pickupTime, LocalDateTime returnTime, LocalDateTime now) {
@@ -222,7 +323,7 @@ public class BookingService {
         return new RentalPeriod(pickup, end);
     }
 
-    private BookingPrice calculatePrice(Vehicle vehicle, RentalPeriod period) {
+    private BookingPrice calculatePrice(Vehicle vehicle, RentalPeriod period, BigDecimal deliveryFee) {
         VehiclePricingRule rule = vehicle.getPricingRule();
         if (rule == null) throw new BookingConflictException("The vehicle does not have a pricing rule");
 
@@ -231,13 +332,12 @@ public class BookingService {
         BigDecimal rentalSubtotal = dailyPrice.multiply(BigDecimal.valueOf(days));
         BigDecimal weekendSurcharge = amount(dailyPrice.multiply(BigDecimal.valueOf(period.weekendDays(days)))
                 .multiply(rule.getWeekendSurchargePct()).movePointLeft(2));
-        BigDecimal platformFee = amount(rentalSubtotal.multiply(PLATFORM_RATE));
-        BigDecimal total = amount(rentalSubtotal.add(weekendSurcharge).add(platformFee));
+        BigDecimal total = amount(rentalSubtotal.add(weekendSurcharge).add(deliveryFee));
         if (total.precision() > 15) throw new IllegalArgumentException("Rental total exceeds the supported amount");
 
         BigDecimal deposit = amount(total.multiply(rule.getReservationDepositPct()).movePointLeft(2));
-        return new BookingPrice(days, rentalSubtotal, weekendSurcharge, ZERO_AMOUNT, ZERO_AMOUNT,
-                platformFee, total, deposit, total.subtract(deposit));
+        return new BookingPrice(days, rentalSubtotal, weekendSurcharge, deliveryFee, ZERO_AMOUNT,
+                ZERO_AMOUNT, total, deposit, total.subtract(deposit));
     }
 
     private BigDecimal amount(BigDecimal value) {

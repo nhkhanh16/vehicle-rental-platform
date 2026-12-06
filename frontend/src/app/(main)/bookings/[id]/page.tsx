@@ -10,7 +10,8 @@ import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { useToast } from "@/components/providers/ToastProvider";
 import {
   canCancelBooking, cancelBooking, confirmHandover, createContract, createReview,
-  getBookingDetails, getBookingRole, getHandoverType, saveHandover, signContract,
+  createVnpayPayment, getBookingDetails, getBookingRole, getHandoverType, getPaymentConfig,
+  quickMockPayment, saveHandover, signContract,
 } from "@/services/bookingService";
 import type { BookingDetail } from "@/services/bookingService";
 import type { User } from "@/types/rental";
@@ -75,6 +76,35 @@ function BookingManager({ user, detail }: { user: User; detail: BookingDetail })
   const [currentReview, setCurrentReview] = useState(review);
   const [updating, setUpdating] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [vnpayEnabled, setVnpayEnabled] = useState(false);
+  const [payingVnpay, setPayingVnpay] = useState(false);
+
+  useEffect(() => {
+    if (DEMO_MODE || booking.status !== "PENDING_PAYMENT" || role !== "RENTER") return;
+    const controller = new AbortController();
+    getPaymentConfig(controller.signal)
+      .then((cfg) => setVnpayEnabled(cfg.vnpayEnabled))
+      .catch(() => {
+        if (!controller.signal.aborted) setVnpayEnabled(false);
+      });
+    return () => controller.abort();
+  }, [booking.status, role]);
+
+  async function handleVnpayCheckout() {
+    if (payingVnpay || updating) return;
+    setPayingVnpay(true);
+    try {
+      const res = await createVnpayPayment(booking.id);
+      window.location.href = res.paymentUrl;
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Không tạo được liên kết thanh toán VNPay.", "error");
+      setPayingVnpay(false);
+    }
+  }
+
+  function handleQuickMockPayment() {
+    void run(() => quickMockPayment(booking.id), "Đã thanh toán cọc nhanh (Test) và xác nhận đơn.");
+  }
   const statusMeta = BOOKING_STATUS_META[booking.status];
   const nextHandover = getHandoverType(booking, contract);
   const pendingHandover = handovers.find((record) => record.handoverType === nextHandover);
@@ -149,7 +179,37 @@ function BookingManager({ user, detail }: { user: User; detail: BookingDetail })
           <div><dt className="text-slate-600">{DEMO_MODE ? "Cọc giữ chỗ mô phỏng" : "Tiền cọc theo đơn"}</dt><dd className="font-bold">{formatVND(booking.onlineHoldAmount)}</dd></div>
           <div><dt className="text-slate-600">{DEMO_MODE ? "Còn lại khi nhận xe" : "Phần còn lại theo đơn"}</dt><dd className="font-bold">{formatVND(booking.directPayAmount)}</dd></div>
         </dl>
-        {!DEMO_MODE && booking.status === "PENDING_PAYMENT" && <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">Đơn đang chờ thanh toán. Tích hợp thanh toán chưa được bật; hợp đồng và bàn giao sẽ khả dụng sau khi đơn được xác nhận.</p>}
+        {!DEMO_MODE && booking.status === "PENDING_PAYMENT" && (
+          role === "RENTER" ? (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+              <p>Đơn đang chờ thanh toán cọc {formatVND(booking.onlineHoldAmount)} (giữ chỗ tối đa 15 phút).</p>
+              <div className="flex flex-wrap gap-2">
+                {vnpayEnabled && (
+                  <button
+                    type="button"
+                    disabled={payingVnpay || updating}
+                    onClick={handleVnpayCheckout}
+                    className={buttonClass}
+                  >
+                    {payingVnpay ? "Đang chuyển sang VNPay..." : "Thanh toán cọc qua VNPay"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={payingVnpay || updating}
+                  onClick={handleQuickMockPayment}
+                  className="rounded-xl border border-emerald-700 bg-white px-3.5 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+                >
+                  Thanh toán nhanh (Test)
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
+              Đơn đang chờ khách thuê thanh toán cọc; hợp đồng và bàn giao sẽ khả dụng sau khi đơn được xác nhận.
+            </p>
+          )
+        )}
         {canCancelBooking(booking, user) && (
           <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
             {confirmCancel ? <>

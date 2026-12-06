@@ -42,6 +42,15 @@ public class Booking {
     @Column(name = "delivery_type", nullable = false, length = 20)
     private DeliveryType deliveryType;
 
+    @Column(name = "delivery_address", length = 300)
+    private String deliveryAddress;
+
+    @Column(name = "delivery_lat")
+    private Double deliveryLat;
+
+    @Column(name = "delivery_lng")
+    private Double deliveryLng;
+
     @Column(name = "rental_subtotal", precision = 15, scale = 2, nullable = false)
     private BigDecimal rentalSubtotal;
 
@@ -79,17 +88,21 @@ public class Booking {
     @Builder
     public Booking(String bookingCode, User renter, Vehicle vehicle, LocalDateTime pickupTime,
                    LocalDateTime returnTime, BigDecimal rentalSubtotal, BigDecimal weekendSurcharge,
-                   BigDecimal platformFee, BigDecimal totalAmount, BigDecimal onlineHoldAmount,
-                   BigDecimal directPayAmount, LocalDateTime createdAt) {
+                   DeliveryType deliveryType, String deliveryAddress, Double deliveryLat, Double deliveryLng,
+                   BigDecimal deliveryFee, BigDecimal platformFee, BigDecimal totalAmount,
+                   BigDecimal onlineHoldAmount, BigDecimal directPayAmount, LocalDateTime createdAt) {
         this.bookingCode = bookingCode;
         this.renter = renter;
         this.vehicle = vehicle;
         this.pickupTime = pickupTime;
         this.returnTime = returnTime;
-        this.deliveryType = DeliveryType.SELF_PICKUP;
+        this.deliveryType = deliveryType == null ? DeliveryType.SELF_PICKUP : deliveryType;
+        this.deliveryAddress = deliveryAddress;
+        this.deliveryLat = deliveryLat;
+        this.deliveryLng = deliveryLng;
         this.rentalSubtotal = rentalSubtotal;
         this.weekendSurcharge = weekendSurcharge;
-        this.deliveryFee = BigDecimal.ZERO.setScale(2);
+        this.deliveryFee = deliveryFee == null ? BigDecimal.ZERO.setScale(2) : deliveryFee;
         this.discountAmount = BigDecimal.ZERO.setScale(2);
         this.platformFee = platformFee;
         this.totalAmount = totalAmount;

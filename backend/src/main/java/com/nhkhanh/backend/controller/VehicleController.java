@@ -12,6 +12,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -55,6 +56,16 @@ public class VehicleController {
     ) {
         User currentUser = principal != null ? principal.user() : null;
         return ResponseEntity.ok(vehicleService.getVehicleDetail(id, currentUser));
+    }
+
+    @GetMapping("/images/{key}")
+    @Operation(summary = "Xem ảnh xe đã tải lên")
+    public ResponseEntity<byte[]> getImage(@PathVariable String key, @AuthenticationPrincipal UserPrincipal principal) {
+        var image = vehicleService.loadImage(key, principal == null ? null : principal.user());
+        return ResponseEntity.ok()
+                .contentType(image.mediaType())
+                .cacheControl(CacheControl.noStore())
+                .body(image.bytes());
     }
 
     @GetMapping("/{id}/availability")

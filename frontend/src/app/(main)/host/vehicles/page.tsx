@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Car, Plus } from "lucide-react";
 import SignInRequired from "@/components/auth/SignInRequired";
@@ -15,13 +16,14 @@ import { DEMO_MODE } from "@/services/demoMode";
 import { formatDateTime, formatVND, VEHICLE_STATUS_META } from "@/utils/format";
 import { readMockImage } from "@/utils/mockImage";
 import { rentalTime } from "@/utils/rentalTime";
+import LocationPicker, { type SelectedLocation } from "@/components/maps/LocationPicker";
 
 const input = "mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm";
 const primary = "inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50";
 const secondary = "rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50";
 const defaultPricing = {
   baseDailyPrice: 900000, weekendSurchargePct: 10, dailyKmLimit: 300, extraKmFee: 5000,
-  overtimeHourlyFee: 80000, deliveryFeePerKm: 15000, maxDeliveryKm: 15, reservationDepositPct: 30,
+  overtimeHourlyFee: 80000, deliveryFeePerKm: 15000, maxDeliveryKm: 0, reservationDepositPct: 30,
 };
 
 export default function HostVehiclesPage() {
@@ -88,6 +90,15 @@ function VehicleForm({ user, existing, close, onSaved }: { user: User; existing?
   const [catalogError, setCatalogError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [deliveryEnabled, setDeliveryEnabled] = useState((existing?.pricing.maxDeliveryKm ?? 0) > 0);
+  const [city, setCity] = useState(existing?.city ?? CITIES[0]);
+  const [vehicleLocation, setVehicleLocation] = useState<SelectedLocation | null>(() =>
+    existing?.lat != null && existing.lng != null
+      ? { lat: existing.lat, lng: existing.lng, address: existing.addressText ?? "" }
+      : null);
+  const existingImages = existing?.images ?? [];
+  const publicImages = existingImages.filter((image) => image.imageCategory === "EXTERIOR" || image.imageCategory === "INTERIOR");
+  const cover = publicImages.find((image) => image.isPrimary) ?? publicImages[0];
 
   useEffect(() => {
     let active = true;
@@ -105,30 +116,42 @@ function VehicleForm({ user, existing, close, onSaved }: { user: User; existing?
     const data = new FormData(event.currentTarget);
     const model = catalog?.models.find((item) => item.id === Number(data.get("model")));
     if (!model) { showToast("Hãy chọn dòng xe.", "error"); return; }
+    if (!vehicleLocation || !vehicleLocation.address.trim()) {
+      showToast("Hãy chọn vị trí và địa chỉ xe trên bản đồ.", "error");
+      return;
+    }
     setSaving(true);
     try {
-      const image = DEMO_MODE ? data.get("image") as File | null : null;
-      const imageUrl = String(data.get("imageUrl") ?? "").trim();
-      const images = DEMO_MODE
-        ? image?.size || !existing?.images.length
-          ? [{ id: Date.now(), imageUrl: await readMockImage(image), imageCategory: "EXTERIOR" as const, isPrimary: true, sortOrder: 1 }]
-          : existing.images
-        : imageUrl && imageUrl !== existing?.images[0]?.imageUrl
-          ? [{ id: Date.now(), imageUrl, imageCategory: "EXTERIOR" as const, isPrimary: true, sortOrder: 1 }]
-          : existing?.images ?? [];
+      const selectedPhoto = data.get("image");
+      const photo = selectedPhoto instanceof File && selectedPhoto.size > 0 ? selectedPhoto : undefined;
+      if (!photo && !cover) {
+        showToast("Hãy chọn ảnh xe.", "error");
+        return;
+      }
+      let images = existingImages;
+      if (photo && DEMO_MODE) {
+        images = [{ id: Date.now(), imageUrl: await readMockImage(photo), imageCategory: "EXTERIOR", isPrimary: true, sortOrder: 0 }];
+      } else if (photo && cover) {
+        images = existingImages.filter((image) => image.id !== cover.id);
+      }
       const selected = new Set(data.getAll("feature").map(Number));
       await submitHostVehicle(user, {
         modelId: model.id, brandName: model.brandName, modelName: model.modelName, bodyType: model.bodyType,
         seats: model.seats, transmission: model.transmission, fuelType: model.fuelType,
         licensePlate: String(data.get("plate")), manufactureYear: Number(data.get("year")), color: String(data.get("color")),
-        city: String(data.get("city")), district: String(data.get("district")), addressText: String(data.get("address")),
+        city: String(data.get("city")), district: String(data.get("district")), addressText: vehicleLocation.address.trim(),
         currentOdo: Number(data.get("odo")), description: String(data.get("description")), images,
         featureNames: catalog?.features.filter((feature) => selected.has(feature.id)).map((feature) => feature.name) ?? [],
         featureIds: [...selected],
-        lat: DEMO_MODE ? existing?.lat : Number(data.get("lat")),
-        lng: DEMO_MODE ? existing?.lng : Number(data.get("lng")),
-        pricing: { ...(existing?.pricing ?? defaultPricing), baseDailyPrice: Number(data.get("price")) },
-      }, existing?.id);
+        lat: vehicleLocation.lat,
+        lng: vehicleLocation.lng,
+        pricing: {
+          ...(existing?.pricing ?? defaultPricing),
+          baseDailyPrice: Number(data.get("price")),
+          deliveryFeePerKm: deliveryEnabled ? Number(data.get("deliveryFeePerKm")) : 0,
+          maxDeliveryKm: deliveryEnabled ? Number(data.get("maxDeliveryKm")) : 0,
+        },
+      }, existing?.id, DEMO_MODE ? undefined : photo);
       showToast("Đã gửi hồ sơ xe chờ duyệt.");
       close();
       onSaved();
@@ -156,23 +179,46 @@ function VehicleForm({ user, existing, close, onSaved }: { user: User; existing?
           <label>Màu xe<input name="color" className={input} defaultValue={existing?.color} maxLength={40} required /></label>
           <label>Số km đã đi<input name="odo" className={input} type="number" min={0} defaultValue={existing?.currentOdo} required /></label>
           <label>Giá thuê mỗi ngày (₫)<input name="price" className={input} type="number" min={1} defaultValue={existing?.pricing.baseDailyPrice} required /></label>
-          <label>Thành phố<select name="city" className={input} defaultValue={existing?.city} required>
-            {CITIES.map((city) => <option key={city}>{city}</option>)}
+          <label>Thành phố<select name="city" className={input} value={city} onChange={(event) => setCity(event.target.value)} required>
+            {CITIES.map((cityName) => <option key={cityName}>{cityName}</option>)}
           </select></label>
           <label>Quận / huyện<input name="district" className={input} defaultValue={existing?.district} maxLength={80} required /></label>
-          <label>Địa chỉ nhận xe<input name="address" className={input} defaultValue={existing?.addressText} maxLength={160} required /></label>
-          {!DEMO_MODE && <>
-            <label>Vĩ độ<input name="lat" className={input} type="number" step="any" min={-90} max={90} defaultValue={existing?.lat} required /></label>
-            <label>Kinh độ<input name="lng" className={input} type="number" step="any" min={-180} max={180} defaultValue={existing?.lng} required /></label>
-          </>}
           <label className="sm:col-span-2 lg:col-span-3">Mô tả xe<textarea name="description" className={input} defaultValue={existing?.description} rows={3} maxLength={1000} /></label>
-          {DEMO_MODE
-            ? <label className="min-w-0 sm:col-span-2 lg:col-span-3">Ảnh xe {existing?.images.length ? "(tùy chọn nếu giữ ảnh cũ)" : ""}
-              <input name="image" className={input} type="file" accept="image/jpeg,image/png,image/webp" required={!existing?.images.length} />
+          <label className="min-w-0 sm:col-span-2 lg:col-span-3">
+            Ảnh đại diện {cover && "(để trống nếu giữ ảnh hiện tại)"}
+            <input name="image" className={input} type="file" accept={DEMO_MODE ? "image/jpeg,image/png,image/webp" : "image/jpeg,image/png"} required={!cover} aria-describedby="vehicle-photo-hint" />
+            <span id="vehicle-photo-hint" className="mt-1 block text-xs text-slate-600">
+              {DEMO_MODE ? "JPG, PNG hoặc WebP" : "JPG hoặc PNG"}, tối đa 8 MB.
+            </span>
+          </label>
+        </fieldset>
+        <LocationPicker
+          label="Vị trí xe và điểm nhận xe"
+          city={city}
+          value={vehicleLocation}
+          onChange={setVehicleLocation}
+        />
+        <fieldset disabled={saving} className="space-y-3 rounded-xl border border-slate-200 p-4 text-sm">
+          <legend className="px-1 font-medium">Giao xe tận nơi</legend>
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              checked={deliveryEnabled}
+              onChange={(event) => setDeliveryEnabled(event.target.checked)}
+              className="mt-1"
+            />
+            <span>Cho phép khách thuê chọn giao xe trong bán kính do bạn quy định.</span>
+          </label>
+          {deliveryEnabled && <div className="grid gap-3 sm:grid-cols-2">
+            <label>Bán kính giao tối đa (km)
+              <input name="maxDeliveryKm" className={input} type="number" min={1} max={100}
+                defaultValue={existing?.pricing.maxDeliveryKm || 15} required />
             </label>
-            : <label className="min-w-0 sm:col-span-2 lg:col-span-3">URL ảnh xe {existing?.images.length ? "(để trống để giữ ảnh hiện tại)" : ""}
-              <input name="imageUrl" className={input} type="url" maxLength={500} defaultValue={existing?.images[0]?.imageUrl} required={!existing?.images.length} />
-            </label>}
+            <label>Phí giao mỗi km (₫)
+              <input name="deliveryFeePerKm" className={input} type="number" min={0}
+                defaultValue={existing?.pricing.deliveryFeePerKm ?? defaultPricing.deliveryFeePerKm} required />
+            </label>
+          </div>}
         </fieldset>
         {catalog.features.length > 0 && <fieldset disabled={saving} className="space-y-2 text-sm">
           <legend className="font-medium">Tiện nghi trên xe</legend>
@@ -200,6 +246,8 @@ function VehicleListing({ vehicle, user, onEdit, onUpdated }: { vehicle: Vehicle
   const [now] = useState(() => Date.now());
   const status = VEHICLE_STATUS_META[vehicle.status];
   const activeBlocks = blocks.filter((block) => rentalTime(block.end) > now);
+  const publicImages = vehicle.images.filter((image) => image.imageCategory === "EXTERIOR" || image.imageCategory === "INTERIOR");
+  const cover = publicImages.find((image) => image.isPrimary) ?? publicImages[0];
 
   useEffect(() => {
     if (!showSchedule) return;
@@ -244,9 +292,12 @@ function VehicleListing({ vehicle, user, onEdit, onUpdated }: { vehicle: Vehicle
 
   return <article className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h2 className="flex items-center gap-2 font-bold"><Car className="h-4 w-4" />{vehicle.brandName} {vehicle.modelName}</h2>
-        <p className="mt-1 text-sm text-slate-600">{vehicle.licensePlate ?? "Chưa có biển số"} · {formatVND(vehicle.pricing.baseDailyPrice)}/ngày</p>
+      <div className="flex min-w-0 items-center gap-3">
+        {cover && <Image unoptimized src={cover.imageUrl} alt={`${vehicle.brandName} ${vehicle.modelName}`} width={96} height={64} className="h-16 w-24 rounded-lg object-cover" />}
+        <div>
+          <h2 className="flex items-center gap-2 font-bold"><Car className="h-4 w-4" />{vehicle.brandName} {vehicle.modelName}</h2>
+          <p className="mt-1 text-sm text-slate-600">{vehicle.licensePlate ?? "Chưa có biển số"} · {formatVND(vehicle.pricing.baseDailyPrice)}/ngày</p>
+        </div>
       </div>
       <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${status.className}`}>{status.label}</span>
     </div>

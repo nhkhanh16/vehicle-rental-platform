@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -34,5 +35,11 @@ public class HostBookingController {
     @Operation(summary = "Xem chi tiết đơn thuê của xe mình")
     public BookingResponse get(@AuthenticationPrincipal UserPrincipal principal, @PathVariable Long id) {
         return bookingService.getForHost(principal.user().getId(), id);
+    }
+
+    @PostMapping("/{id}/cancel")
+    @Operation(summary = "Chủ xe hủy đơn đã xác nhận và tự động hoàn 100% cọc cho khách")
+    public BookingResponse cancel(@AuthenticationPrincipal UserPrincipal principal, @PathVariable Long id) {
+        return bookingService.cancelByHost(principal.user().getId(), id);
     }
 }

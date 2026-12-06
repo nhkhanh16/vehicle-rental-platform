@@ -140,6 +140,8 @@ export interface Booking {
   returnTime: string;
   deliveryType: DeliveryType;
   deliveryAddress?: string;
+  deliveryLat?: number;
+  deliveryLng?: number;
   promotionCode?: string;
   rentalSubtotal: number;
   weekendSurcharge: number;
@@ -147,6 +149,8 @@ export interface Booking {
   discountAmount: number;
   platformFee: number;
   totalAmount: number;
+  holdExpiresAt?: string | null;
+  holdActive?: boolean;
   onlineHoldAmount: number;
   directPayAmount: number;
   status: BookingStatus;
