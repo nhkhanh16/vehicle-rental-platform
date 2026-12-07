@@ -7,4 +7,6 @@ import java.util.Optional;
 
 public interface VehicleImageRepository extends JpaRepository<VehicleImage, Long> {
     Optional<VehicleImage> findFirstByImageUrl(String imageUrl);
+
+    boolean existsByImageUrl(String imageUrl);
 }

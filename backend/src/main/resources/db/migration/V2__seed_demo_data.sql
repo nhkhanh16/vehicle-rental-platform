@@ -105,7 +105,18 @@ INSERT INTO car_models (
 VALUES
     ('Toyota', 'Vios', 'SEDAN', 5, 'AUTO', 'GASOLINE'),
     ('Mazda', 'CX-5', 'SUV', 5, 'AUTO', 'GASOLINE'),
-    ('Mitsubishi', 'Xpander', 'MPV', 7, 'AUTO', 'GASOLINE')
+    ('Mitsubishi', 'Xpander', 'MPV', 7, 'AUTO', 'GASOLINE'),
+    ('Honda', 'City', 'SEDAN', 5, 'AUTO', 'GASOLINE'),
+    ('Kia', 'Seltos', 'SUV', 5, 'AUTO', 'GASOLINE'),
+    ('Ford', 'Ranger', 'PICKUP', 5, 'AUTO', 'DIESEL'),
+    ('Hyundai', 'Accent', 'SEDAN', 5, 'AUTO', 'GASOLINE'),
+    ('VinFast', 'VF 8', 'SUV', 5, 'AUTO', 'ELECTRIC'),
+    ('Suzuki', 'XL7', 'MPV', 7, 'AUTO', 'GASOLINE'),
+    ('Toyota', 'Corolla Cross', 'SUV', 5, 'AUTO', 'HYBRID'),
+    ('Hyundai', 'Santa Fe', 'SUV', 7, 'AUTO', 'DIESEL'),
+    ('Honda', 'CR-V', 'SUV', 7, 'AUTO', 'GASOLINE'),
+    ('VinFast', 'VF 5', 'SUV', 5, 'AUTO', 'ELECTRIC'),
+    ('MINI', 'Cooper', 'HATCHBACK', 4, 'AUTO', 'GASOLINE')
 ON CONFLICT (brand_name, model_name, transmission, fuel_type)
 DO NOTHING;
 
@@ -170,6 +181,7 @@ FROM (
             'GORIDE-DEMO-01',
             'Toyota',
             'Vios',
+            'GASOLINE',
             2023,
             'Trắng',
             'Xe demo để thử tìm kiếm và đặt xe.',
@@ -185,8 +197,9 @@ FROM (
             'GORIDE-DEMO-02',
             'Mazda',
             'CX-5',
+            'GASOLINE',
             2024,
-            'Đỏ',
+            'Trắng',
             'SUV demo cho chuyến đi cuối tuần.',
             21.0285,
             105.8542,
@@ -200,6 +213,7 @@ FROM (
             'GORIDE-DEMO-03',
             'Mitsubishi',
             'Xpander',
+            'GASOLINE',
             2024,
             'Bạc',
             'Xe demo đang đợi duyệt.',
@@ -210,11 +224,45 @@ FROM (
             'Đà Nẵng',
             9000,
             'PENDING'
-        )
+        ),
+        ('GORIDE-DEMO-04', 'Honda', 'City', 'GASOLINE', 2024, 'Xanh dương',
+         'Sedan nhỏ gọn cho chuyến đi trong thành phố.', 10.8005, 106.6502,
+         'Điểm nhận xe demo, Tân Bình', 'Tân Bình', 'TP. Hồ Chí Minh', 14500, 'ACTIVE'),
+        ('GORIDE-DEMO-05', 'Kia', 'Seltos', 'GASOLINE', 2024, 'Trắng',
+         'SUV 5 chỗ cho chuyến đi ngắn ngày.', 21.0368, 105.8345,
+         'Điểm nhận xe demo, Ba Đình', 'Ba Đình', 'Hà Nội', 19200, 'ACTIVE'),
+        ('GORIDE-DEMO-06', 'Ford', 'Ranger', 'DIESEL', 2024, 'Xanh đậm',
+         'Xe bán tải có thùng chở hành lý.', 16.0485, 108.2168,
+         'Điểm nhận xe demo, Hải Châu', 'Hải Châu', 'Đà Nẵng', 24600, 'ACTIVE'),
+        ('GORIDE-DEMO-07', 'Hyundai', 'Accent', 'GASOLINE', 2024, 'Xám',
+         'Sedan 5 chỗ, nhận xe tại địa điểm của chủ xe.', 10.8016, 106.7118,
+         'Điểm nhận xe demo, Bình Thạnh', 'Bình Thạnh', 'TP. Hồ Chí Minh', 11000, 'ACTIVE'),
+        ('GORIDE-DEMO-08', 'VinFast', 'VF 8', 'ELECTRIC', 2024, 'Xanh lá',
+         'SUV điện 5 chỗ, có giao xe tận nơi.', 21.0367, 105.7906,
+         'Điểm nhận xe demo, Cầu Giấy', 'Cầu Giấy', 'Hà Nội', 12700, 'ACTIVE'),
+        ('GORIDE-DEMO-09', 'Suzuki', 'XL7', 'GASOLINE', 2024, 'Cam',
+         'Xe gia đình 7 chỗ đang chờ duyệt.', 16.0611, 108.2410,
+         'Điểm nhận xe demo, Sơn Trà', 'Sơn Trà', 'Đà Nẵng', 8350, 'PENDING'),
+        ('GORIDE-DEMO-10', 'Toyota', 'Corolla Cross', 'HYBRID', 2024, 'Xanh dương',
+         'SUV hybrid 5 chỗ, có giao xe tận nơi.', 10.8026, 106.7390,
+         'Điểm nhận xe demo, Thủ Đức', 'Thủ Đức', 'TP. Hồ Chí Minh', 13800, 'ACTIVE'),
+        ('GORIDE-DEMO-11', 'Hyundai', 'Santa Fe', 'DIESEL', 2024, 'Đen',
+         'SUV 7 chỗ cho chuyến đi gia đình.', 21.0110, 105.8286,
+         'Điểm nhận xe demo, Đống Đa', 'Đống Đa', 'Hà Nội', 18900, 'ACTIVE'),
+        ('GORIDE-DEMO-12', 'Honda', 'CR-V', 'GASOLINE', 2024, 'Bạc',
+         'SUV 7 chỗ, nhận xe tại địa điểm của chủ xe.', 16.0665, 108.2097,
+         'Điểm nhận xe demo, Hải Châu', 'Hải Châu', 'Đà Nẵng', 15400, 'ACTIVE'),
+        ('GORIDE-DEMO-13', 'VinFast', 'VF 5', 'ELECTRIC', 2024, 'Cam',
+         'Xe điện nhỏ gọn, có giao xe tận nơi.', 10.7585, 106.6711,
+         'Điểm nhận xe demo, Quận 5', 'Quận 5', 'TP. Hồ Chí Minh', 8600, 'ACTIVE'),
+        ('GORIDE-DEMO-14', 'MINI', 'Cooper', 'GASOLINE', 2024, 'Vàng',
+         'Hatchback 4 chỗ cho chuyến đi ngắn ngày.', 21.0570, 105.8150,
+         'Điểm nhận xe demo, Tây Hồ', 'Tây Hồ', 'Hà Nội', 10300, 'ACTIVE')
 ) AS demo (
     plate,
     brand,
     model_name,
+    fuel_type,
     year,
     color,
     description,
@@ -230,7 +278,7 @@ JOIN car_models model
     ON model.brand_name = demo.brand
     AND model.model_name = demo.model_name
     AND model.transmission = 'AUTO'
-    AND model.fuel_type = 'GASOLINE'
+    AND model.fuel_type = demo.fuel_type
 JOIN users host
     ON host.contact_email = 'host@goride.test'
     AND EXISTS (
@@ -251,6 +299,19 @@ LEFT JOIN users admin
     )
 ON CONFLICT (license_plate) DO NOTHING;
 
+INSERT INTO vehicle_images (vehicle_id, image_url, image_category, is_primary, sort_order)
+SELECT vehicle.id, '/api/v1/vehicles/images/' || LPAD(TO_HEX(seed.image_number), 32, '0') || '.jpg',
+       'EXTERIOR', TRUE, 0
+FROM (
+    VALUES
+        ('GORIDE-DEMO-01', 1), ('GORIDE-DEMO-02', 2), ('GORIDE-DEMO-03', 3),
+        ('GORIDE-DEMO-04', 4), ('GORIDE-DEMO-05', 5), ('GORIDE-DEMO-06', 6),
+        ('GORIDE-DEMO-07', 7), ('GORIDE-DEMO-08', 8), ('GORIDE-DEMO-09', 9),
+        ('GORIDE-DEMO-10', 10), ('GORIDE-DEMO-11', 11), ('GORIDE-DEMO-12', 12),
+        ('GORIDE-DEMO-13', 13), ('GORIDE-DEMO-14', 14)
+) AS seed (plate, image_number)
+JOIN vehicles vehicle ON vehicle.license_plate = seed.plate
+WHERE NOT EXISTS (SELECT 1 FROM vehicle_images image WHERE image.vehicle_id = vehicle.id);
 
 -- =========================================================
 -- 8. SEED VEHICLE PRICING RULES
@@ -259,22 +320,37 @@ ON CONFLICT (license_plate) DO NOTHING;
 INSERT INTO vehicle_pricing_rules (
     vehicle_id,
     base_daily_price,
+    weekend_surcharge_pct,
     extra_km_fee,
     delivery_fee_per_km,
-    max_delivery_km
+    max_delivery_km,
+    reservation_deposit_pct
 )
 SELECT
     vehicle.id,
     demo.price,
+    demo.weekend_pct,
     4000,
-    15000,
-    10
+    demo.fee_per_km,
+    demo.max_km,
+    demo.deposit_pct
 FROM (
     VALUES
-        ('GORIDE-DEMO-01', 700000),
-        ('GORIDE-DEMO-02', 1150000),
-        ('GORIDE-DEMO-03', 900000)
-) AS demo (plate, price)
+        ('GORIDE-DEMO-01', 700000,  0, 15000, 10, 30),
+        ('GORIDE-DEMO-02', 1150000, 10, 15000, 10, 30),
+        ('GORIDE-DEMO-03', 900000,  5, 15000, 10, 30),
+        ('GORIDE-DEMO-04', 750000,  0,     0,  0, 30),
+        ('GORIDE-DEMO-05', 980000, 10, 12000, 12, 25),
+        ('GORIDE-DEMO-06', 1300000, 15, 18000, 20, 35),
+        ('GORIDE-DEMO-07', 650000,  0,     0,  0, 30),
+        ('GORIDE-DEMO-08', 1450000,  0, 16000, 15, 30),
+        ('GORIDE-DEMO-09', 920000,  5, 12000, 10, 30),
+        ('GORIDE-DEMO-10', 1100000, 5, 15000, 12, 30),
+        ('GORIDE-DEMO-11', 1550000, 10, 18000, 15, 35),
+        ('GORIDE-DEMO-12', 1350000, 5,     0,  0, 30),
+        ('GORIDE-DEMO-13', 670000,  0, 12000,  8, 25),
+        ('GORIDE-DEMO-14', 1250000, 5,     0,  0, 30)
+) AS demo (plate, price, weekend_pct, fee_per_km, max_km, deposit_pct)
 JOIN vehicles vehicle
     ON vehicle.license_plate = demo.plate
 ON CONFLICT (vehicle_id) DO NOTHING;
@@ -296,7 +372,29 @@ FROM (
         ('GORIDE-DEMO-02', 'GPS'),
         ('GORIDE-DEMO-02', 'DASH_CAM'),
         ('GORIDE-DEMO-02', 'APPLE_CARPLAY'),
-        ('GORIDE-DEMO-03', 'USB')
+        ('GORIDE-DEMO-03', 'USB'),
+        ('GORIDE-DEMO-04', 'BLUETOOTH'),
+        ('GORIDE-DEMO-04', 'REAR_CAMERA'),
+        ('GORIDE-DEMO-05', 'APPLE_CARPLAY'),
+        ('GORIDE-DEMO-05', 'REAR_CAMERA'),
+        ('GORIDE-DEMO-06', 'DASH_CAM'),
+        ('GORIDE-DEMO-06', 'GPS'),
+        ('GORIDE-DEMO-07', 'USB'),
+        ('GORIDE-DEMO-07', 'REAR_CAMERA'),
+        ('GORIDE-DEMO-08', 'GPS'),
+        ('GORIDE-DEMO-08', 'REAR_CAMERA'),
+        ('GORIDE-DEMO-09', 'BLUETOOTH'),
+        ('GORIDE-DEMO-09', 'USB'),
+        ('GORIDE-DEMO-10', 'REAR_CAMERA'),
+        ('GORIDE-DEMO-10', 'APPLE_CARPLAY'),
+        ('GORIDE-DEMO-11', 'DASH_CAM'),
+        ('GORIDE-DEMO-11', 'GPS'),
+        ('GORIDE-DEMO-12', 'REAR_CAMERA'),
+        ('GORIDE-DEMO-12', 'BLUETOOTH'),
+        ('GORIDE-DEMO-13', 'GPS'),
+        ('GORIDE-DEMO-13', 'USB'),
+        ('GORIDE-DEMO-14', 'BLUETOOTH'),
+        ('GORIDE-DEMO-14', 'REAR_CAMERA')
 ) AS demo (plate, feature_code)
 JOIN vehicles vehicle
     ON vehicle.license_plate = demo.plate
@@ -306,37 +404,50 @@ ON CONFLICT (vehicle_id, feature_id) DO NOTHING;
 
 
 -- =========================================================
--- 10. SEED DEMO BOOKING
+-- 10. SEED DEMO BOOKINGS
 -- =========================================================
 -- renter_id still references users.id.
 -- RENTER role is checked through user_roles.
 
+WITH demo (booking_code, plate, days_from_today, status) AS (
+    VALUES
+        ('GORIDE-DEMO-001', 'GORIDE-DEMO-01',  7, 'PENDING_PAYMENT'),
+        ('GORIDE-DEMO-002', 'GORIDE-DEMO-05',  4, 'CONFIRMED'),
+        ('GORIDE-DEMO-003', 'GORIDE-DEMO-08', -5, 'COMPLETED'),
+        ('GORIDE-DEMO-004', 'GORIDE-DEMO-07', 10, 'CANCELLED')
+)
 INSERT INTO bookings (
     booking_code,
     renter_id,
     vehicle_id,
     pickup_time,
     return_time,
+    actual_return_time,
     rental_subtotal,
-    platform_fee,
+    weekend_surcharge,
     total_amount,
     online_hold_amount,
     direct_pay_amount,
-    status
+    status,
+    created_at
 )
 SELECT
-    'GORIDE-DEMO-001',
+    demo.booking_code,
     renter.id,
     vehicle.id,
-    CURRENT_DATE + INTERVAL '7 days 9 hours',
-    CURRENT_DATE + INTERVAL '8 days 9 hours',
+    trip.pickup_time,
+    trip.pickup_time + INTERVAL '1 day',
+    CASE WHEN demo.status = 'COMPLETED' THEN trip.pickup_time + INTERVAL '1 day' END,
     pricing.base_daily_price,
-    ROUND(pricing.base_daily_price * 0.05, 2),
-    quote.total,
+    quote.weekend_surcharge,
+    pricing.base_daily_price + quote.weekend_surcharge,
     hold.amount,
-    quote.total - hold.amount,
-    'PENDING_PAYMENT'
-FROM vehicles vehicle
+    pricing.base_daily_price + quote.weekend_surcharge - hold.amount,
+    demo.status,
+    CASE WHEN demo.status = 'COMPLETED' THEN trip.pickup_time - INTERVAL '2 days'
+         ELSE CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh' END
+FROM demo
+JOIN vehicles vehicle ON vehicle.license_plate = demo.plate
 JOIN vehicle_pricing_rules pricing
     ON pricing.vehicle_id = vehicle.id
 JOIN users renter
@@ -349,16 +460,69 @@ JOIN users renter
           AND r.name = 'RENTER'
     )
 CROSS JOIN LATERAL (
-    SELECT
-        pricing.base_daily_price
-        + ROUND(pricing.base_daily_price * 0.05, 2) AS total
+    SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+           + demo.days_from_today + TIME '09:00' AS pickup_time
+) trip
+CROSS JOIN LATERAL (
+    SELECT CASE WHEN EXTRACT(ISODOW FROM trip.pickup_time) IN (6, 7)
+                THEN ROUND(pricing.base_daily_price * pricing.weekend_surcharge_pct / 100, 2)
+                ELSE 0 END AS weekend_surcharge
 ) quote
 CROSS JOIN LATERAL (
     SELECT
         ROUND(
-            quote.total * pricing.reservation_deposit_pct / 100,
+            (pricing.base_daily_price + quote.weekend_surcharge) * pricing.reservation_deposit_pct / 100,
             2
         ) AS amount
 ) hold
-WHERE vehicle.license_plate = 'GORIDE-DEMO-01'
 ON CONFLICT (booking_code) DO NOTHING;
+
+INSERT INTO vehicle_availability_blocks (
+    vehicle_id, booking_id, start_time, end_time, block_reason, expires_at, created_at
+)
+SELECT b.vehicle_id, b.id, b.pickup_time, b.return_time,
+       CASE WHEN b.status = 'PENDING_PAYMENT' THEN 'BOOKING_HOLD' ELSE 'BOOKING_CONFIRMED' END,
+       CASE WHEN b.status = 'PENDING_PAYMENT' THEN b.created_at + INTERVAL '15 minutes' END,
+       b.created_at
+FROM bookings b
+WHERE b.booking_code IN ('GORIDE-DEMO-001', 'GORIDE-DEMO-002');
+
+INSERT INTO payment_transactions (
+    booking_id, user_id, tx_type, amount, gateway, gateway_tx_id, idempotency_key, status, created_at
+)
+SELECT b.id, b.renter_id, 'RESERVATION_PAYMENT', b.online_hold_amount, 'MOCK',
+       'MOCK-' || b.booking_code, 'SEED-DEPOSIT-' || b.booking_code, 'COMPLETED', b.created_at
+FROM bookings b
+WHERE b.booking_code IN ('GORIDE-DEMO-002', 'GORIDE-DEMO-003')
+ON CONFLICT (idempotency_key) DO NOTHING;
+
+INSERT INTO rental_contracts (
+    booking_id, contract_code, collateral_type, host_confirmed_at, renter_confirmed_at, status, created_at
+)
+SELECT b.id, 'HD-GORIDE-DEMO-003', 'NONE', b.pickup_time - INTERVAL '2 hours',
+       b.pickup_time - INTERVAL '1 hour', 'SIGNED', b.created_at
+FROM bookings b
+WHERE b.booking_code = 'GORIDE-DEMO-003'
+ON CONFLICT (booking_id) DO NOTHING;
+
+INSERT INTO handover_records (
+    booking_id, handover_type, odo_reading, fuel_level_pct, host_confirmed_at, renter_confirmed_at, created_at
+)
+SELECT b.id, handover.kind, handover.odo, handover.fuel,
+       handover.happened_at, handover.happened_at, handover.happened_at
+FROM bookings b
+CROSS JOIN LATERAL (
+    VALUES
+        ('CHECK_IN', 12520, 95, b.pickup_time),
+        ('CHECK_OUT', 12700, 70, b.actual_return_time)
+) AS handover (kind, odo, fuel, happened_at)
+WHERE b.booking_code = 'GORIDE-DEMO-003'
+ON CONFLICT (booking_id, handover_type) DO NOTHING;
+
+INSERT INTO reviews (booking_id, reviewer_id, target_user_id, vehicle_id, rating, comment, is_published, created_at)
+SELECT b.id, b.renter_id, v.host_id, v.id, 5,
+       'Xe sạch, nhận và trả xe đúng giờ.', TRUE, b.actual_return_time + INTERVAL '2 hours'
+FROM bookings b
+JOIN vehicles v ON v.id = b.vehicle_id
+WHERE b.booking_code = 'GORIDE-DEMO-003'
+ON CONFLICT (booking_id, reviewer_id) DO NOTHING;

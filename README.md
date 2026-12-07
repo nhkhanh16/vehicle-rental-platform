@@ -12,7 +12,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Script chuẩn bị `backend/.env`. Flyway tạo schema và nạp dữ liệu mẫu khi khởi tạo cơ sở dữ liệu local. Mở [GoRide](http://localhost:3000), [trang quản trị](http://localhost:3000/admin/login) hoặc [Swagger API](http://localhost:8080/swagger-ui/index.html). Dùng `docker compose logs -f backend frontend` để xem log và `docker compose stop` để dừng.
+Script chuẩn bị `backend/.env`. Flyway dùng `V1` để tạo schema và `V2` để nạp dữ liệu mẫu. Bản schema gộp dành cho cơ sở dữ liệu mới. Mở [GoRide](http://localhost:3000), [trang quản trị](http://localhost:3000/admin/login) hoặc [Swagger API](http://localhost:8080/swagger-ui/index.html). Dùng `docker compose logs -f backend frontend` để xem log và `docker compose stop` để dừng.
 
 ### Tài khoản mẫu
 
@@ -24,6 +24,10 @@ Script chuẩn bị `backend/.env`. Flyway tạo schema và nạp dữ liệu m�
 | Nhân viên | `0900000002` |
 
 Dùng mật khẩu `DEMO_SEED_PASSWORD` trong `backend/.env` lúc Flyway nạp dữ liệu lần đầu. Đăng nhập khách thuê và chủ xe tại [trang đăng nhập](http://localhost:3000/login). Admin và nhân viên dùng [trang quản trị](http://localhost:3000/admin/login).
+
+Bộ mẫu có 14 xe kèm ảnh minh họa ở TP. Hồ Chí Minh, Hà Nội và Đà Nẵng. Trang tìm xe có 12 xe công khai, chia thành hai trang. Bốn đơn mẫu thể hiện các trạng thái chờ cọc, đã xác nhận, đã hoàn tất và đã hủy. Đơn hoàn tất có hợp đồng, biên bản bàn giao và đánh giá.
+
+Flyway `V2` lưu đường dẫn ảnh. Khi khởi động, backend chép ảnh mẫu còn thiếu vào volume `vehicle_image_data` khi dùng Docker hoặc vào `backend/data/vehicles` khi chạy backend trực tiếp theo cấu hình mặc định.
 
 Để thử một chuyến, nộp CCCD và bằng lái của khách tại trang Hồ sơ rồi dùng admin duyệt. Chọn xe đang hoạt động, đặt giờ nhận và trả, bấm **Thanh toán nhanh (Test)**, ký hợp đồng bằng cả hai tài khoản rồi xác nhận nhận và trả xe.
 

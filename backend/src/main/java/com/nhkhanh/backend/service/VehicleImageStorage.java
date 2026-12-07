@@ -3,6 +3,7 @@ package com.nhkhanh.backend.service;
 import com.nhkhanh.backend.exception.ResourceNotFoundException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.Resource;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -12,8 +13,10 @@ import org.springframework.web.multipart.MultipartFile;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -58,6 +61,27 @@ public class VehicleImageStorage {
             }
         });
         return URL_PREFIX + key;
+    }
+
+    void restoreBundledImage(String key, Resource source) throws IOException {
+        if (key == null || !IMAGE_KEY.matcher(key).matches()) {
+            throw new IllegalArgumentException("Invalid bundled vehicle image key");
+        }
+        Path target = root.resolve(key);
+        if (Files.isRegularFile(target)) return;
+
+        Files.createDirectories(root);
+        Path temporary = Files.createTempFile(root, "bundled-vehicle-", ".tmp");
+        try (var content = source.getInputStream()) {
+            Files.copy(content, temporary, StandardCopyOption.REPLACE_EXISTING);
+            try {
+                Files.move(temporary, target);
+            } catch (FileAlreadyExistsException ex) {
+                if (!Files.isRegularFile(target)) throw ex;
+            }
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
     }
 
     public ImageContent load(String key) {

@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { RotateCcw, Search, SlidersHorizontal } from "lucide-react";
+import { ChevronLeft, ChevronRight, RotateCcw, Search, SlidersHorizontal } from "lucide-react";
 import VehicleCard from "@/components/vehicles/VehicleCard";
 import { filterAvailableVehicles, searchActiveVehicles } from "@/services/vehicleService";
 import { getBookingError } from "@/services/bookingService";
@@ -23,6 +23,8 @@ import {
   TRANSMISSION_LABELS,
 } from "@/utils/format";
 
+const VEHICLES_PER_PAGE = 6;
+
 function VehiclesContent() {
   const searchParams = useSearchParams();
   return <VehicleSearch key={searchParams.toString()} searchParams={searchParams} />;
@@ -34,10 +36,13 @@ function VehicleSearch({ searchParams }: { searchParams: URLSearchParams }) {
   const [dropoff, setDropoff] = useState(searchParams.get("return") || "");
   const [city, setCity] = useState(searchParams.get("city") || "");
   const [query, setQuery] = useState("");
-  const [bodyType, setBodyType] = useState<BodyType | "">("");
+  const [bodyType, setBodyType] = useState<BodyType | "">(
+    () => BODY_TYPES.find((type) => type === searchParams.get("bodyType")) ?? "",
+  );
   const [transmission, setTransmission] = useState<TransmissionType | "">("");
   const [fuelType, setFuelType] = useState<FuelType | "">("");
   const [minSeats, setMinSeats] = useState<number>(0);
+  const [page, setPage] = useState(1);
   const requestKey = JSON.stringify([city, query, bodyType, transmission, fuelType, minSeats, pickup, dropoff]);
   const [vehicleResult, setVehicleResult] = useState<{ key: string; vehicles: Vehicle[]; error?: string }>();
 
@@ -65,8 +70,13 @@ function VehicleSearch({ searchParams }: { searchParams: URLSearchParams }) {
   const loading = !hydrated || (!periodError && vehicleResult?.key !== requestKey);
   const loadError = vehicleResult?.key === requestKey ? vehicleResult.error : "";
   const vehicles = periodError || vehicleResult?.key !== requestKey ? [] : vehicleResult.vehicles;
+  const pageCount = Math.max(1, Math.ceil(vehicles.length / VEHICLES_PER_PAGE));
+  const currentPage = Math.min(page, pageCount);
+  const firstVehicle = (currentPage - 1) * VEHICLES_PER_PAGE;
+  const pageVehicles = vehicles.slice(firstVehicle, firstVehicle + VEHICLES_PER_PAGE);
 
   function resetFilters() {
+    setPage(1);
     setPickup("");
     setDropoff("");
     setCity("");
@@ -91,7 +101,7 @@ function VehicleSearch({ searchParams }: { searchParams: URLSearchParams }) {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-4">
-        <aside className="h-fit space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+        <aside onChangeCapture={() => setPage(1)} className="h-fit space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
               <SlidersHorizontal className="h-4 w-4 text-emerald-600" />
@@ -244,11 +254,38 @@ function VehicleSearch({ searchParams }: { searchParams: URLSearchParams }) {
               </button>
             </div>
           ) : (
-            <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-              {vehicles.map((v) => (
-                <VehicleCard key={v.id} vehicle={v} period={pickup ? { pickup, return: dropoff } : undefined} />
-              ))}
-            </div>
+            <>
+              <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+                {pageVehicles.map((vehicle) => (
+                  <VehicleCard key={vehicle.id} vehicle={vehicle} period={pickup ? { pickup, return: dropoff } : undefined} />
+                ))}
+              </div>
+              {pageCount > 1 && (
+                <nav aria-label="Phân trang danh sách xe" className="mt-6 flex items-center justify-between gap-3 border-t border-slate-200 pt-4">
+                  <button
+                    type="button"
+                    onClick={() => setPage(currentPage - 1)}
+                    disabled={currentPage === 1}
+                    className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:border-emerald-300 hover:text-emerald-800 disabled:opacity-50"
+                  >
+                    <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                    Trang trước
+                  </button>
+                  <p role="status" className="text-center text-sm font-medium text-slate-600">
+                    Trang {currentPage} / {pageCount}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setPage(currentPage + 1)}
+                    disabled={currentPage === pageCount}
+                    className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:border-emerald-300 hover:text-emerald-800 disabled:opacity-50"
+                  >
+                    Trang sau
+                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </nav>
+              )}
+            </>
           )}
         </div>
       </div>

@@ -187,6 +187,11 @@ export default function RegisterPage() {
           <UserPlus className="h-4 w-4" />
           <span>{submitting ? "Đang đăng ký..." : "Đăng ký"}</span>
         </button>
+        <p className="text-center text-xs text-slate-600">
+          <Link href="/terms" target="_blank" rel="noopener noreferrer" className="font-medium text-emerald-800 underline underline-offset-2">
+            Điều khoản dịch vụ
+          </Link>
+        </p>
       </form>
 
       <p className="mt-6 text-center text-sm text-slate-600">

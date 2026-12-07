@@ -323,6 +323,12 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
               <CreditCard className="h-4 w-4" />
               <span>{submitting ? "Đang tạo đơn..." : !user ? "Đăng nhập để đặt xe" : DEMO_MODE ? "Đặt xe mô phỏng" : "Tạo đơn chờ thanh toán"}</span>
             </button>
+            <p className="mt-3 text-center text-xs text-slate-600">
+              Xem chính sách đặt cọc và hủy đơn trong{" "}
+              <Link href="/terms" target="_blank" rel="noopener noreferrer" className="font-medium text-emerald-800 underline underline-offset-2">
+                Điều khoản dịch vụ
+              </Link>.
+            </p>
           </div>
         </div>
       </div>

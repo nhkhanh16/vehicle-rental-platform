@@ -229,7 +229,7 @@ CREATE TABLE payment_transactions (
                                       id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                                       booking_id BIGINT NOT NULL REFERENCES bookings(id),
                                       user_id BIGINT NOT NULL REFERENCES users(id),
-                                      tx_type VARCHAR(30) NOT NULL CHECK (tx_type IN ('RESERVATION_PAYMENT', 'RESERVATION_REFUND')),
+                                      tx_type VARCHAR(30) NOT NULL CHECK (tx_type IN ('RESERVATION_PAYMENT', 'RESERVATION_REFUND', 'HOST_PAYOUT')),
                                       amount NUMERIC(15, 2) NOT NULL CHECK (amount > 0),
                                       gateway VARCHAR(30) NOT NULL,
                                       gateway_tx_id VARCHAR(100),

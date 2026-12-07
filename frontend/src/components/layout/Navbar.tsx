@@ -3,11 +3,17 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, LogOut, User } from "lucide-react";
+import { Bell, BookOpen, CarFront, LogOut, MapPin, Search, User } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { useToast } from "@/components/providers/ToastProvider";
 import { getNotifications } from "@/services/bookingService";
+
+const PUBLIC_LINKS = [
+  { href: "/vehicles", label: "Tìm xe", icon: Search },
+  { href: "/#khu-vuc", label: "Khu vực", icon: MapPin },
+  { href: "/#huong-dan", label: "Hướng dẫn thuê", icon: BookOpen },
+];
 
 export default function Navbar() {
   const pathname = usePathname();
@@ -26,10 +32,11 @@ export default function Navbar() {
     if (!hydrated || userId === undefined) return;
     const controller = new AbortController();
     getNotifications(userId, controller.signal)
-      .then((items) => setNotificationState({
-        userId,
-        unreadCount: items.filter((item) => !item.isRead).length,
-      }))
+      .then((items) => {
+        if (!controller.signal.aborted) {
+          setNotificationState({ userId, unreadCount: items.filter((item) => !item.isRead).length });
+        }
+      })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
           setNotificationState({ userId, error: true });
@@ -53,51 +60,64 @@ export default function Navbar() {
     }
   }
 
-  const linkClass = (href: string) =>
-    `rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${pathname === href || (href !== "/" && pathname.startsWith(href))
-      ? "bg-zinc-900 text-white"
-      : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
-    }`;
+  const accountLinks = [];
+  if (user?.role === "RENTER" || user?.role === "HOST") {
+    accountLinks.push({ href: "/bookings", label: "Chuyến đi" });
+  }
+  if (user?.role === "HOST") {
+    accountLinks.push({ href: "/host/vehicles", label: "Chủ xe" }, { href: "/host/earnings", label: "Doanh thu" });
+  }
+  if (user?.role === "ADMIN" || user?.role === "STAFF") {
+    accountLinks.push({ href: "/admin", label: "Quản trị" });
+  }
+  const links = [...PUBLIC_LINKS, ...accountLinks];
 
   return (
-    <header className="border-b border-zinc-200 bg-white">
-      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+    <header className="border-t-[3px] border-b border-t-emerald-500 border-b-emerald-100 bg-linear-to-r from-[#e1f7ee] via-white to-[#edf9f3] text-emerald-950 shadow-sm shadow-emerald-950/5">
+      <div className="mx-auto grid max-w-6xl grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-4 py-3 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:gap-x-4">
         <Link
           href="/"
-          className="text-base font-semibold tracking-tight text-zinc-900"
+          className="flex w-fit items-center gap-2 rounded-lg text-lg font-bold tracking-tight text-emerald-950 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-700"
         >
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-700 text-white shadow-sm shadow-emerald-900/20">
+            <CarFront className="h-5 w-5" aria-hidden="true" />
+          </span>
           GoRide
         </Link>
 
-        <nav aria-label="Điều hướng chính" className="order-last flex w-full flex-wrap items-center gap-1 sm:order-none sm:w-auto">
-          <Link href="/vehicles" className={linkClass("/vehicles")}>
-            Tìm xe
-          </Link>
-          {(user?.role === "RENTER" || user?.role === "HOST") && <Link href="/bookings" className={linkClass("/bookings")}>
-            Chuyến đi
-          </Link>}
-          {user?.role === "HOST" && <Link href="/host/vehicles" className={linkClass("/host/vehicles")}>
-            Chủ xe
-          </Link>}
-          {user?.role === "HOST" && <Link href="/host/earnings" className={linkClass("/host/earnings")}>
-            Doanh thu
-          </Link>}
-          {(user?.role === "ADMIN" || user?.role === "STAFF") && <Link href="/admin" className={linkClass("/admin")}>
-            Quản trị
-          </Link>}
+        <nav aria-label="Điều hướng chính" className="col-span-2 row-start-2 flex flex-wrap items-center gap-x-1 gap-y-1 border-t border-emerald-100 pt-2 lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:justify-center lg:border-0 lg:pt-0">
+          {links.map((link) => {
+            const { href, label } = link;
+            const Icon = "icon" in link ? link.icon : null;
+            const active = pathname === href || pathname.startsWith(href + "/");
+            return (
+              <Link
+                key={href}
+                href={href}
+                aria-current={active ? "page" : undefined}
+                className={`inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-700 sm:px-3 sm:text-sm lg:px-2.5 ${active
+                  ? "bg-emerald-200/70 text-emerald-950"
+                  : "text-emerald-900 hover:bg-emerald-100 hover:text-emerald-950"
+                }`}
+              >
+                {Icon && <Icon className="h-3.5 w-3.5 text-emerald-700 sm:h-4 sm:w-4" aria-hidden="true" />}
+                {label}
+              </Link>
+            );
+          })}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="col-start-2 row-start-1 flex items-center justify-end gap-2 lg:col-start-3">
           {user && <Link
             href="/notifications"
             aria-label={notificationError ? "Không thể tải thông báo" :
               unreadCount ? `Thông báo (${unreadCount} chưa đọc)` : "Thông báo"}
             title={notificationError ? "Không thể tải thông báo" : undefined}
-            className="relative rounded-md p-1.5 text-zinc-600 hover:bg-zinc-100"
+            className="relative grid h-9 w-9 place-items-center rounded-lg text-emerald-800 hover:bg-emerald-100"
           >
-            <Bell className="h-4 w-4" />
+            <Bell className="h-4 w-4" aria-hidden="true" />
             {unreadCount > 0 && (
-              <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-red-500" />
+              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500" />
             )}
           </Link>}
 
@@ -106,29 +126,32 @@ export default function Navbar() {
               <Link
                 href="/profile"
                 aria-label="Hồ sơ của tôi"
-                className="flex items-center gap-1.5 rounded-md border border-zinc-200 px-2.5 py-1 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
+                className="flex h-9 items-center gap-2 rounded-lg border border-emerald-200 bg-white/80 px-2.5 text-sm font-medium text-emerald-900 hover:bg-emerald-100"
               >
-                <User className="h-3.5 w-3.5 text-zinc-500" />
-                <span className="hidden max-w-[110px] truncate sm:inline">
+                <User className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+                <span className="hidden max-w-[110px] truncate sm:inline lg:hidden xl:inline">
                   {user.fullName}
                 </span>
               </Link>
               <button
                 type="button"
                 onClick={handleLogout}
+                aria-label="Đăng xuất"
                 title="Đăng xuất"
-                className="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
+                className="grid h-9 w-9 place-items-center rounded-lg text-emerald-800 hover:bg-emerald-100"
               >
-                <LogOut className="h-4 w-4" />
+                <LogOut className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           ) : (
-            <Link
-              href="/login"
-              className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-800"
-            >
-              Đăng nhập
-            </Link>
+            <>
+              <Link href="/register" className="inline-flex h-9 items-center whitespace-nowrap rounded-lg px-2 text-sm font-medium text-emerald-900 hover:bg-emerald-100 sm:px-3">
+                Đăng ký
+              </Link>
+              <Link href="/login" className="inline-flex h-9 items-center whitespace-nowrap rounded-lg bg-emerald-700 px-3 text-sm font-semibold text-white shadow-sm shadow-emerald-800/20 hover:bg-emerald-800 sm:px-4">
+                Đăng nhập
+              </Link>
+            </>
           )}
         </div>
       </div>

@@ -1,9 +1,11 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { MapPin, Search } from "lucide-react";
+import { ArrowRight, CalendarDays, CarFront, ClipboardList, KeyRound, MapPin, Search, ShieldCheck } from "lucide-react";
+import HomeHero from "@/components/home/HomeHero";
 import VehicleCard from "@/components/vehicles/VehicleCard";
 import { searchActiveVehicles } from "@/services/vehicleService";
 import { BODY_TYPES, BodyType } from "@/types/catalog";
@@ -11,15 +13,36 @@ import { BODY_TYPE_LABELS } from "@/utils/format";
 import { rentalPeriodError } from "@/utils/rentalTime";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { useAuth } from "@/components/providers/AuthProvider";
-import { DEMO_MODE } from "@/services/demoMode";
 import type { Vehicle } from "@/types/rental";
 
-const CITIES = ["TP. Hồ Chí Minh", "Hà Nội", "Đà Nẵng"];
+const CITIES = [
+  { name: "TP. Hồ Chí Minh", image: "/home/ho-chi-minh.jpg" },
+  { name: "Hà Nội", image: "/home/ha-noi.jpg" },
+  { name: "Đà Nẵng", image: "/home/da-nang.jpg" },
+];
+const HOME_PREVIEW_LIMIT = 6;
+const RENTAL_STEPS = [
+  {
+    icon: CalendarDays,
+    title: "Chọn xe và lịch thuê",
+    description: "Xem xe còn trống, giá theo ngày và hình thức giao nhận của từng xe.",
+  },
+  {
+    icon: ShieldCheck,
+    title: "Xác minh hồ sơ và đặt cọc",
+    description: "Gửi CCCD và bằng lái để được duyệt hồ sơ, sau đó đặt cọc để giữ lịch xe.",
+  },
+  {
+    icon: KeyRound,
+    title: "Ký hợp đồng và nhận xe",
+    description: "Hai bên ký hợp đồng và xác nhận tình trạng xe khi nhận và trả.",
+  },
+];
 
 export default function HomePage() {
   const router = useRouter();
   const [selectedBody, setSelectedBody] = useState<BodyType | "">("");
-  const [city, setCity] = useState("TP. Hồ Chí Minh");
+  const [city, setCity] = useState("");
   const [pickup, setPickup] = useState("");
   const [ret, setRet] = useState("");
   const [periodError, setPeriodError] = useState<string | null>(null);
@@ -32,7 +55,9 @@ export default function HomePage() {
     if (!hydrated) return;
     const controller = new AbortController();
     searchActiveVehicles({ bodyType: selectedBody, city }, controller.signal)
-      .then((vehicles) => setVehicleResult({ key: requestKey, vehicles }))
+      .then((vehicles) => {
+        if (!controller.signal.aborted) setVehicleResult({ key: requestKey, vehicles });
+      })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
           setVehicleResult({ key: requestKey, vehicles: [], error: error instanceof Error ? error.message : "Không tải được danh sách xe." });
@@ -44,147 +69,116 @@ export default function HomePage() {
   const vehiclesLoading = !hydrated || vehicleResult?.key !== requestKey;
   const vehiclesError = vehicleResult?.key === requestKey ? vehicleResult.error : "";
   const vehicles = vehicleResult?.key === requestKey ? vehicleResult.vehicles : [];
+  const filters = new URLSearchParams();
+  if (city) filters.set("city", city);
+  if (selectedBody) filters.set("bodyType", selectedBody);
+  const listingUrl = filters.size ? `/vehicles?${filters.toString()}` : "/vehicles";
 
   function handleSearch(e: React.FormEvent) {
     e.preventDefault();
     const error = pickup || ret ? rentalPeriodError(pickup, ret) : null;
     setPeriodError(error);
     if (error) return;
-    const params = new URLSearchParams({ city });
+    const params = new URLSearchParams(filters);
     if (pickup && ret) { params.set("pickup", pickup); params.set("return", ret); }
-    router.push(`/vehicles?${params.toString()}`);
+    router.push(params.size ? `/vehicles?${params.toString()}` : "/vehicles");
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-10 px-4 py-8">
-      {/* Khối tìm kiếm chính kết hợp ảnh minh họa */}
-      <section className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
-        <div className="grid items-center gap-6 p-6 md:grid-cols-12 md:p-8">
-          <div className="space-y-4 md:col-span-7">
-            <div className="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
-              <MapPin className="h-3.5 w-3.5" />
-              <span>TP. Hồ Chí Minh • Hà Nội • Đà Nẵng</span>
+    <div className="mx-auto max-w-6xl space-y-14 px-4 pb-14 pt-6 sm:space-y-20 sm:pb-20 sm:pt-8">
+      <section aria-labelledby="home-search-title">
+        <HomeHero />
+
+        <form
+          onSubmit={handleSearch}
+          className="relative z-10 mx-3 -mt-5 grid items-end gap-4 rounded-2xl border border-emerald-200 bg-[#ecf8f1] p-4 shadow-lg shadow-emerald-950/10 sm:mx-8 sm:-mt-8 sm:grid-cols-2 sm:p-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_auto]"
+        >
+          <div className="min-w-0 text-sm font-medium text-emerald-950">
+            <label htmlFor="home-search-city">Thành phố</label>
+            <div className="relative mt-1.5">
+              <MapPin className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-emerald-600" aria-hidden="true" />
+              <select
+                id="home-search-city"
+                value={city}
+                onChange={(event) => setCity(event.target.value)}
+                className="h-11 w-full rounded-xl border border-emerald-200 bg-white pl-9 pr-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+              >
+                <option value="">Tất cả khu vực</option>
+                {CITIES.map(({ name }) => <option key={name} value={name}>{name}</option>)}
+              </select>
             </div>
-
-            <h1 className="text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl">
-              Thuê xe tự lái theo lịch trình của bạn
-            </h1>
-            <p className="text-sm leading-relaxed text-zinc-500">
-              Tìm kiếm xe phù hợp, xem giá thuê minh bạch theo ngày và đặt giữ
-              chỗ trực tiếp với chủ xe.
-            </p>
-
-            <form
-              onSubmit={handleSearch}
-              className="grid gap-3 pt-1 sm:grid-cols-2"
-            >
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-500">
-                  Thành phố
-                </label>
-                <select
-                  aria-label="Thành phố"
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm focus:border-zinc-900 focus:outline-none"
-                >
-                  <option value="">Tất cả khu vực</option>
-                  {CITIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-500">
-                  Nhận xe
-                </label>
-                <input
-                  type="datetime-local"
-                  aria-label="Nhận xe"
-                  value={pickup}
-                  onChange={(e) => setPickup(e.target.value)}
-                  className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-900 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-500">
-                  Trả xe
-                </label>
-                <input
-                  type="datetime-local"
-                  aria-label="Trả xe"
-                  value={ret}
-                  onChange={(e) => setRet(e.target.value)}
-                  className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-900 focus:outline-none"
-                />
-              </div>
-
-              <div className="flex items-end">
-                <button
-                  type="submit"
-                  className="flex w-full items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700"
-                >
-                  <Search className="h-4 w-4" />
-                  <span>Tìm xe ngay</span>
-                </button>
-              </div>
-              {periodError && <p className="text-sm text-rose-700 sm:col-span-2" role="alert">{periodError}</p>}
-            </form>
           </div>
 
-          <div className="relative h-56 overflow-hidden rounded-lg bg-zinc-100 md:col-span-5 md:h-72">
-            <img
-              src="https://images.unsplash.com/photo-1503376780353-7e6692767b70?w=900&auto=format&fit=crop"
-              alt="Thuê xe tự lái"
-              className="h-full w-full object-cover"
+          <label className="block min-w-0 text-sm font-medium text-emerald-950">
+            Nhận xe
+            <input
+              type="datetime-local"
+              value={pickup}
+              onChange={(event) => setPickup(event.target.value)}
+              className="mt-1.5 block h-11 w-full min-w-0 rounded-xl border border-emerald-200 bg-white px-3 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-200"
             />
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-4 text-white">
-              <p className="text-xs font-medium text-zinc-200">
-              {DEMO_MODE ? "Giao xe tận nơi • Hợp đồng rõ ràng" : "Tự nhận xe • Báo giá trực tiếp từ hệ thống"}
-              </p>
-            </div>
-          </div>
-        </div>
+          </label>
+
+          <label className="block min-w-0 text-sm font-medium text-emerald-950">
+            Trả xe
+            <input
+              type="datetime-local"
+              value={ret}
+              onChange={(event) => setRet(event.target.value)}
+              className="mt-1.5 block h-11 w-full min-w-0 rounded-xl border border-emerald-200 bg-white px-3 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+            />
+          </label>
+
+          <button
+            type="submit"
+            className="flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+          >
+            <Search className="h-4 w-4" aria-hidden="true" />
+            Tìm xe
+          </button>
+          {periodError && <p className="text-sm text-rose-700 sm:col-span-full" role="alert">{periodError}</p>}
+        </form>
       </section>
 
-      {/* Danh sách xe kèm bộ lọc nhanh theo kiểu dáng */}
-      <section className="space-y-4">
+      <section aria-labelledby="home-vehicles-title" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold text-zinc-900">
-            Xe đang sẵn sàng
+          <h2 id="home-vehicles-title" className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
+            Khám phá xe
           </h2>
+          <Link href={listingUrl} className="inline-flex items-center gap-1.5 rounded text-sm font-semibold text-emerald-700 hover:underline">
+            Xem danh sách xe
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            aria-pressed={selectedBody === ""}
+            onClick={() => setSelectedBody("")}
+            className={`rounded-full px-3.5 py-2 text-xs font-medium transition-colors ${
+              selectedBody === ""
+                ? "bg-emerald-800 text-white"
+                : "border border-slate-200 bg-white text-slate-700 hover:border-emerald-300"
+            }`}
+          >
+            Tất cả
+          </button>
+          {BODY_TYPES.map((type) => (
             <button
+              key={type}
               type="button"
-              onClick={() => setSelectedBody("")}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                selectedBody === ""
-                  ? "bg-zinc-900 text-white"
-                  : "border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-100"
+              aria-pressed={selectedBody === type}
+              onClick={() => setSelectedBody(type)}
+              className={`rounded-full px-3.5 py-2 text-xs font-medium transition-colors ${
+                selectedBody === type
+                  ? "bg-emerald-800 text-white"
+                  : "border border-slate-200 bg-white text-slate-700 hover:border-emerald-300"
               }`}
             >
-              Tất cả
+              {BODY_TYPE_LABELS[type]}
             </button>
-            {BODY_TYPES.map((type) => (
-              <button
-                key={type}
-                type="button"
-                onClick={() => setSelectedBody(type)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                  selectedBody === type
-                    ? "bg-zinc-900 text-white"
-                    : "border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-100"
-                }`}
-              >
-                {BODY_TYPE_LABELS[type]}
-              </button>
-            ))}
-          </div>
+          ))}
         </div>
 
         {vehiclesLoading ? (
@@ -204,46 +198,80 @@ export default function HomePage() {
           </div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {vehicles.map((vehicle) => (
+            {vehicles.slice(0, HOME_PREVIEW_LIMIT).map((vehicle) => (
               <VehicleCard key={vehicle.id} vehicle={vehicle} />
             ))}
           </div>
         )}
+      </section>
 
-        <div className="pt-1 text-right">
-          <Link
-            href="/vehicles"
-            className="text-sm font-medium text-zinc-600 hover:text-zinc-900 hover:underline"
-          >
-            Mở trang tìm kiếm nâng cao →
-          </Link>
+      <section id="khu-vuc" aria-labelledby="home-cities-title" className="scroll-mt-6 space-y-5">
+        <h2 id="home-cities-title" className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
+          Tìm xe theo thành phố
+        </h2>
+        <div className="grid gap-4 min-[540px]:grid-cols-3">
+          {CITIES.map(({ name, image }) => (
+            <Link
+              key={name}
+              href={`/vehicles?${new URLSearchParams({ city: name })}`}
+              className="group relative isolate flex aspect-[2/1] items-end justify-between gap-3 overflow-hidden rounded-2xl bg-slate-900 p-4 text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-700 sm:aspect-[3/2] sm:p-5"
+            >
+              <Image
+                src={image}
+                alt=""
+                fill
+                sizes="(min-width: 1152px) 365px, (min-width: 540px) 33vw, 100vw"
+                className="object-cover transition-transform duration-300 motion-safe:group-hover:scale-105"
+              />
+              <div className="absolute inset-0 bg-linear-to-t from-black/85 via-black/15 to-transparent" />
+              <span className="relative text-base font-semibold sm:text-lg">{name}</span>
+              <ArrowRight className="relative h-5 w-5 shrink-0" aria-hidden="true" />
+            </Link>
+          ))}
         </div>
       </section>
 
-      {/* Lối tắt chức năng */}
-      <section className="grid gap-4 sm:grid-cols-2">
+      <section id="huong-dan" aria-labelledby="home-steps-title" className="scroll-mt-6 rounded-3xl border border-slate-200 bg-white p-6 sm:p-9">
+        <h2 id="home-steps-title" className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
+          Thuê xe như thế nào?
+        </h2>
+        <ol className="mt-6 grid gap-6 md:grid-cols-3">
+          {RENTAL_STEPS.map(({ icon: Icon, title, description }) => (
+            <li key={title} className="flex gap-4 border-t border-slate-200 pt-5 md:block">
+              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-800">
+                <Icon className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div className="md:mt-3">
+                <h3 className="font-semibold text-slate-900">{title}</h3>
+                <p className="mt-1 text-sm leading-relaxed text-slate-600">{description}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <section aria-label="Lối tắt cho chủ xe và khách thuê" className="grid gap-4 sm:grid-cols-2">
         <Link
           href={user?.role === "HOST" ? "/host/vehicles" : "/register"}
-          className="rounded-lg border border-zinc-200 bg-white p-5 transition-colors hover:border-zinc-400"
+          className="group flex items-center gap-4 rounded-2xl bg-[#102d26] p-5 text-white hover:bg-[#194236] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-700"
         >
-          <h3 className="text-sm font-semibold text-zinc-900">
-            Kênh chủ xe →
-          </h3>
-          <p className="mt-1 text-xs text-zinc-500">
-            Đăng xe cho thuê, quản lý lịch xe và theo dõi đơn đặt từ khách.
-          </p>
+          <CarFront className="h-6 w-6 shrink-0 text-emerald-200" aria-hidden="true" />
+          <div>
+            <h2 className="font-semibold">Kênh chủ xe</h2>
+            <p className="mt-1 text-sm text-emerald-50/85">Đăng xe cho thuê, quản lý lịch xe và theo dõi đơn đặt.</p>
+          </div>
+          <ArrowRight className="ml-auto h-5 w-5 shrink-0" aria-hidden="true" />
         </Link>
-
         <Link
           href="/bookings"
-          className="rounded-lg border border-zinc-200 bg-white p-5 transition-colors hover:border-zinc-400"
+          className="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 hover:border-emerald-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-700"
         >
-          <h3 className="text-sm font-semibold text-zinc-900">
-            Quản lý chuyến đi →
-          </h3>
-          <p className="mt-1 text-xs text-zinc-500">
-            Xem đơn đặt xe, ký hợp đồng điện tử, bàn giao xe và đánh giá.
-          </p>
+          <ClipboardList className="h-6 w-6 shrink-0 text-emerald-700" aria-hidden="true" />
+          <div>
+            <h2 className="font-semibold">Quản lý chuyến đi</h2>
+            <p className="mt-1 text-sm text-slate-600">Xem đơn, ký hợp đồng và xác nhận bàn giao xe.</p>
+          </div>
+          <ArrowRight className="ml-auto h-5 w-5 shrink-0 text-emerald-700" aria-hidden="true" />
         </Link>
       </section>
     </div>
