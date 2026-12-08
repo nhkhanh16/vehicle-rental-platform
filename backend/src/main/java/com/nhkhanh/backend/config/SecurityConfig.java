@@ -71,6 +71,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.HEAD, "/api/v1/vehicles", "/api/v1/vehicles/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/vehicles/{vehicleId}/reviews").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/bookings/quote").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/ai/conversations", "/api/v1/ai/chat").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/maps/reverse-geocode")
                         .hasAnyRole("RENTER", "HOST")
                         .requestMatchers(HttpMethod.POST, "/api/v1/maps/autocomplete")

@@ -65,6 +65,8 @@ function isAllowed(path: string, method: string) {
         "maps/reverse-geocode",
         "maps/autocomplete",
         "host/vehicles",
+        "ai/conversations",
+        "ai/chat",
       ].includes(path) ||
         new RegExp(`^(?:payments/${id}/mock-confirm|admin/payments/transactions/${id}/(?:approve|vnpay)|host/bookings/${id}/cancel|bookings/${id}/(?:cancel|contract|contract/sign|handovers|handovers/${id}/confirm|reviews)|host/vehicles/${id}/availability-blocks)$`).test(path);
     default:
@@ -107,12 +109,13 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
     ["health", "car-models", "features", "vehicles"].includes(path) ||
     new RegExp(`^vehicles/${id}(?:/availability|/reviews)?$`).test(path)
   );
-  const publicPost = method === "POST" && path === "bookings/quote";
+  const isAiEndpoint = method === "POST" && (path === "ai/conversations" || path === "ai/chat");
+  const publicPost = method === "POST" && (path === "bookings/quote" || isAiEndpoint);
   const publicAuth = path.startsWith("auth/") && path !== "auth/me" && path !== "auth/logout";
   const requiresSession = !publicGet && !publicPost && !publicAuth;
   const token = request.cookies.get(SESSION_COOKIE)?.value;
   if (requiresSession && !token) return errorResponse("Vui lòng đăng nhập để tiếp tục.", 401);
-  if (token && (requiresSession || isVehicleImage)) headers.set("Authorization", "Bearer " + token);
+  if (token && (requiresSession || isVehicleImage || isAiEndpoint)) headers.set("Authorization", "Bearer " + token);
 
   let body: BodyInit | undefined;
   let duplex: "half" | undefined;
@@ -121,7 +124,7 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
     const contentType = rawContentType.split(";")[0].trim().toLowerCase();
     const bodylessAction = method === "POST" && !contentType &&
       new RegExp(`^(?:payments/${id}/mock-confirm|admin/payments/transactions/${id}/(?:approve|vnpay)|host/bookings/${id}/cancel|bookings/${id}/(?:cancel|contract/sign|handovers/${id}/confirm))$`).test(path);
-    if (bodylessAction) {
+    if (bodylessAction || (method === "POST" && path === "ai/conversations" && !contentType)) {
       body = undefined;
     } else if (contentType === "multipart/form-data" && path === "users/me/kyc-documents") {
       body = await request.formData();
@@ -137,6 +140,7 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
   }
 
   try {
+    const timeoutMs = isAiEndpoint ? 45000 : duplex ? 60000 : 10000;
     const options: RequestInit & { duplex?: "half" } = {
       method,
       headers,
@@ -144,7 +148,7 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
       duplex,
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(duplex ? 60000 : 10000),
+      signal: AbortSignal.timeout(timeoutMs),
     };
     const upstream = await fetch(API_BASE_URL + "/" + path + request.nextUrl.search, options);
 
@@ -163,7 +167,10 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
     if (contentType) responseHeaders.set("Content-Type", contentType);
     if (isVehicleImage) responseHeaders.set("X-Content-Type-Options", "nosniff");
     return new NextResponse(upstream.body, { status: upstream.status, headers: responseHeaders });
-  } catch {
+  } catch (error) {
+    if (isAiEndpoint && error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+      return errorResponse("Trợ lý AI phản hồi quá thời gian cho phép. Vui lòng thử lại sau.", 504);
+    }
     return errorResponse("Không thể kết nối với máy chủ dịch vụ. Vui lòng thử lại.", 502);
   }
 }
