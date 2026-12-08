@@ -42,6 +42,8 @@ docker compose up -d postgres
 ```
 
 Mở hai cửa sổ PowerShell tại thư mục gốc và chạy mỗi khối lệnh trong một cửa sổ.
+Nếu là chạy trực tiếp bằng postgres trên máy thì tạo trước database "vehicle_rental_db"
+nếu chạy bằng docker thì không cần tạo trước
 
 ```powershell
 cd backend
@@ -111,6 +113,17 @@ Nút **Thanh toán nhanh (Test)** dùng để thử các bước của chuyến 
    | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | `.env` ở thư mục gốc | `frontend/.env.local` |
 
 3. Khởi động lại backend và frontend, rồi thử nút Google tại [trang đăng nhập](http://localhost:3000/login). Nếu gặp lỗi origin, đối chiếu giao thức, tên máy và cổng trên trình duyệt với cấu hình trong Google Cloud. Đăng nhập bằng số điện thoại vẫn dùng được khi chưa cấu hình Google.
+
+### Cấu hình Gemini key cho SpringAI ChatBot
+
+1.Truy cập Google AI Studio tại https://aistudio.google.com/ và đăng nhập bằng tài khoản Google.
+Chọn Get API key → Create API key.
+2.Tạo API key trong dự án miễn phí (không bật Cloud Billing để đảm bảo không phát sinh chi phí ngoài Free Tier).
+3.Sao chép key (dạng AIza...) và chỉ lưu tại biến môi trường Backend, tuyệt đối không commit lên Git hay đưa vào Frontend.
+
+Tại file backend/.env : 
+GOOGLE_API_KEY=                                    <= Viết api key vào đây
+GEMINI_MODEL=gemini-3.1-flash-lite
 
 ## Tiến độ hoàn thành
 

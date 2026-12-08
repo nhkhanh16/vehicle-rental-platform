@@ -1,5 +1,8 @@
 package com.nhkhanh.backend.exception;
 
+import com.nhkhanh.backend.ai.exception.AiConversationExpiredException;
+import com.nhkhanh.backend.ai.exception.AiQuotaExceededException;
+import com.nhkhanh.backend.ai.exception.AiServiceUnavailableException;
 import com.nhkhanh.backend.dto.ErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -133,6 +136,27 @@ public class GlobalExceptionHandler {
                 .build();
 
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(errorResponse);
+    }
+
+    @ExceptionHandler(AiQuotaExceededException.class)
+    public ResponseEntity<ErrorResponse> handleAiQuotaExceeded(
+            AiQuotaExceededException ex, HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .body(ErrorResponse.of(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage(), request.getRequestURI()));
+    }
+
+    @ExceptionHandler(AiConversationExpiredException.class)
+    public ResponseEntity<ErrorResponse> handleAiConversationExpired(
+            AiConversationExpiredException ex, HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.GONE)
+                .body(ErrorResponse.of(HttpStatus.GONE, ex.getMessage(), request.getRequestURI()));
+    }
+
+    @ExceptionHandler(AiServiceUnavailableException.class)
+    public ResponseEntity<ErrorResponse> handleAiServiceUnavailable(
+            AiServiceUnavailableException ex, HttpServletRequest request) {
+        return ResponseEntity.status(ex.getStatus())
+                .body(ErrorResponse.of(ex.getStatus(), ex.getMessage(), request.getRequestURI()));
     }
 
     @ExceptionHandler(Exception.class)
