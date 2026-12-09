@@ -15,6 +15,8 @@ import {
   loginWithGoogle,
   logoutUser,
   registerUser,
+  updateProfile,
+  type ProfileInput,
   type RegisterInput,
 } from "@/services/authService";
 import type { User } from "@/types/rental";
@@ -28,6 +30,7 @@ interface AuthContextValue {
   adminLogin: (phone: string, password: string) => Promise<User>;
   loginGoogle: (idToken: string) => Promise<User>;
   register: (payload: RegisterInput) => Promise<User>;
+  saveProfile: (payload: ProfileInput) => Promise<User>;
   logout: () => Promise<void>;
 }
 
@@ -95,6 +98,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setReady(true);
     }, []);
 
+    const saveProfile = useCallback(async (payload: ProfileInput) => {
+      const updated = await updateProfile(payload);
+      setUser((current) => current?.id === updated.id ? updated : current);
+      return updated;
+    }, []);
+
     return (
         <AuthContext.Provider
           value={{
@@ -104,6 +113,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             adminLogin: adminLoginHandler,
             loginGoogle: loginGoogleHandler,
             register: registerUser,
+            saveProfile,
             logout,
           }}
         >

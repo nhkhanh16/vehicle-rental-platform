@@ -1,0 +1,9 @@
+**
+!backend/
+!backend/mvnw
+!backend/.mvn/
+!backend/.mvn/**
+!notification-service/
+!notification-service/pom.xml
+!notification-service/src/
+!notification-service/src/**

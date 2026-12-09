@@ -16,6 +16,7 @@ import {
 import type { BookingDetail } from "@/services/bookingService";
 import type { User } from "@/types/rental";
 import { DEMO_MODE } from "@/services/demoMode";
+import { rentalTime } from "@/utils/rentalTime";
 import {
   BOOKING_STATUS_META, CONTRACT_STATUS_LABELS, formatDateTime, formatVND,
 } from "@/utils/format";
@@ -79,9 +80,20 @@ function BookingManager({ user, detail }: { user: User; detail: BookingDetail })
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [vnpayEnabled, setVnpayEnabled] = useState(false);
   const [payingVnpay, setPayingVnpay] = useState(false);
+  const [elapsedDeadline, setElapsedDeadline] = useState<number>();
+  const deadline = booking.holdExpiresAt ? rentalTime(booking.holdExpiresAt) : NaN;
+  const isAwaitingDeposit = !DEMO_MODE && booking.status === "PENDING_PAYMENT";
+  const canPayDeposit = isAwaitingDeposit && booking.holdActive === true &&
+    Number.isFinite(deadline) && elapsedDeadline !== deadline;
 
   useEffect(() => {
-    if (DEMO_MODE || booking.status !== "PENDING_PAYMENT" || role !== "RENTER") return;
+    if (!canPayDeposit) return;
+    const timeout = window.setTimeout(() => setElapsedDeadline(deadline), Math.max(0, deadline - Date.now()));
+    return () => window.clearTimeout(timeout);
+  }, [canPayDeposit, deadline]);
+
+  useEffect(() => {
+    if (!canPayDeposit || role !== "RENTER") return;
     const controller = new AbortController();
     getPaymentConfig(controller.signal)
       .then((cfg) => setVnpayEnabled(cfg.vnpayEnabled))
@@ -89,24 +101,43 @@ function BookingManager({ user, detail }: { user: User; detail: BookingDetail })
         if (!controller.signal.aborted) setVnpayEnabled(false);
       });
     return () => controller.abort();
-  }, [booking.status, role]);
+  }, [canPayDeposit, role]);
+
+  function canStartPayment() {
+    if (!canPayDeposit || role !== "RENTER" || payingVnpay || updating) return false;
+    if (Date.now() < deadline) return true;
+    setElapsedDeadline(deadline);
+    return false;
+  }
 
   async function handleVnpayCheckout() {
-    if (payingVnpay || updating) return;
+    if (!canStartPayment()) return;
     setPayingVnpay(true);
     try {
       const res = await createVnpayPayment(booking.id);
       window.location.href = res.paymentUrl;
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Không tạo được liên kết thanh toán VNPay.", "error");
+      await refreshAfterPaymentError();
       setPayingVnpay(false);
     }
   }
 
   function handleQuickMockPayment() {
-    void run(() => quickMockPayment(booking.id), "Đã thanh toán cọc nhanh (Test) và xác nhận đơn.");
+    if (!canStartPayment()) return;
+    void run(async () => {
+      try {
+        await quickMockPayment(booking.id);
+      } catch (error) {
+        await refreshAfterPaymentError();
+        throw error;
+      }
+    }, "Đã thanh toán cọc nhanh (Test) và xác nhận đơn.");
   }
-  const statusMeta = BOOKING_STATUS_META[booking.status];
+  const expiredHold = isAwaitingDeposit && !canPayDeposit;
+  const statusMeta = expiredHold
+    ? { label: "Hết hạn giữ chỗ", className: "bg-slate-100 text-slate-700" }
+    : BOOKING_STATUS_META[booking.status];
   const nextHandover = getHandoverType(booking, contract);
   const pendingHandover = handovers.find((record) => record.handoverType === nextHandover);
   const canAgree = booking.status === "CONFIRMED" && contract && contract.status !== "VOIDED" &&
@@ -115,6 +146,22 @@ function BookingManager({ user, detail }: { user: User; detail: BookingDetail })
     (booking.status === "CONFIRMED" || booking.status === "IN_PROGRESS");
   const counterpartPhone = canSeeContact ? contract.counterpartPhone : undefined;
   const counterpartLabel = role === "HOST" ? "khách thuê" : "chủ xe";
+
+  async function reloadDetail() {
+    const updated = await getBookingDetails(booking.id, user);
+    if (updated) {
+      setCurrentDetail(updated);
+      setCurrentReview(updated.review);
+    }
+  }
+
+  async function refreshAfterPaymentError() {
+    try {
+      await reloadDetail();
+    } catch {
+      // Preserve the original payment error if the booking cannot be refreshed.
+    }
+  }
 
   async function run(action: () => Promise<unknown>, message: string) {
     if (updating) return;
@@ -127,11 +174,7 @@ function BookingManager({ user, detail }: { user: User; detail: BookingDetail })
       return;
     }
     try {
-      const updated = await getBookingDetails(booking.id, user);
-      if (updated) {
-        setCurrentDetail(updated);
-        setCurrentReview(updated.review);
-      }
+      await reloadDetail();
       showToast(message);
       setConfirmCancel(false);
     } catch (error) {
@@ -200,10 +243,22 @@ function BookingManager({ user, detail }: { user: User; detail: BookingDetail })
           <div><dt className="text-slate-600">{DEMO_MODE ? "Cọc giữ chỗ mô phỏng" : "Tiền cọc theo đơn"}</dt><dd className="font-bold">{formatVND(booking.onlineHoldAmount)}</dd></div>
           <div><dt className="text-slate-600">{DEMO_MODE ? "Còn lại khi nhận xe" : "Phần còn lại theo đơn"}</dt><dd className="font-bold">{formatVND(booking.directPayAmount)}</dd></div>
         </dl>
-        {!DEMO_MODE && booking.status === "PENDING_PAYMENT" && (
+        {booking.promotionCode && <p className="mt-3 text-sm text-emerald-800">
+          Mã ưu đãi <strong>{booking.promotionCode}</strong> · Giảm {formatVND(booking.discountAmount)}
+        </p>}
+        {expiredHold && (
+          <div role="status" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+            <p>Thời gian giữ chỗ đã hết{booking.holdExpiresAt ? ` lúc ${formatDateTime(booking.holdExpiresAt)}` : ""}.</p>
+            {role === "RENTER" && <Link href={`/vehicles/${booking.vehicleId}`}
+              className="inline-flex min-h-11 items-center rounded-xl bg-emerald-700 px-3 font-semibold text-white hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">
+              Chọn lại lịch thuê
+            </Link>}
+          </div>
+        )}
+        {canPayDeposit && (
           role === "RENTER" ? (
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
-              <p>Đơn đang chờ thanh toán cọc {formatVND(booking.onlineHoldAmount)} (giữ chỗ tối đa 15 phút).</p>
+              <p>Thanh toán cọc {formatVND(booking.onlineHoldAmount)} trước {formatDateTime(booking.holdExpiresAt ?? "")}.</p>
               <div className="flex flex-wrap gap-2">
                 {vnpayEnabled && (
                   <button
@@ -287,6 +342,11 @@ function BookingManager({ user, detail }: { user: User; detail: BookingDetail })
               )}
             </div>
           ))}
+          {nextHandover === "CHECK_IN" && role === "HOST" && !pendingHandover && (
+            <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              Trước khi nhập thông tin bàn giao xe, vui lòng đối chiếu số CCCD và bằng lái ghi trong hợp đồng với giấy tờ bản gốc của khách thuê.
+            </p>
+          )}
           {nextHandover && !pendingHandover && (role === "HOST" ? (
             <form key={nextHandover} onSubmit={submitHandover} className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">

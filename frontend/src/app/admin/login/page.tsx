@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
-import { Car, Lock, ShieldCheck } from "lucide-react";
+import { Lock, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useToast } from "@/components/providers/ToastProvider";
 import { DEMO_MODE } from "@/services/demoMode";
@@ -60,23 +60,20 @@ export default function AdminLoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-900">
+    <div className="flex min-h-screen flex-col bg-[#f1f8f4]">
       <header className="px-6 py-4">
         <Link
           href="/"
-          className="inline-flex items-center gap-2 font-bold text-white"
+          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg text-xl font-bold tracking-tight text-emerald-950 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-700"
         >
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-white">
-            <Car className="h-5 w-5" />
-          </span>
-          <span className="text-lg">GoRide Admin</span>
+          GoRide <span className="text-sm font-medium text-emerald-800">Admin</span>
         </Link>
       </header>
 
       <main className="flex flex-1 items-center justify-center px-4 py-8">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-lg">
+        <div className="w-full max-w-md rounded-2xl border border-emerald-200/80 bg-white p-7 shadow-lg shadow-emerald-950/5">
           <div className="text-center">
-            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-900 text-white">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-800">
               <ShieldCheck className="h-6 w-6" />
             </div>
             <h1 className="text-2xl font-bold text-slate-900">
@@ -126,7 +123,7 @@ export default function AdminLoginPage() {
                 placeholder="0900000001"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-slate-900 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus-visible:outline-2 focus-visible:outline-emerald-700"
               />
             </div>
 
@@ -144,14 +141,14 @@ export default function AdminLoginPage() {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-slate-900 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus-visible:outline-2 focus-visible:outline-emerald-700"
               />
             </div>
 
             <button
               type="submit"
               disabled={submitting}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-60"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-60"
             >
               <Lock className="h-4 w-4" />
               <span>{submitting ? "Đang xác thực..." : "Đăng nhập hệ thống"}</span>

@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Car } from "lucide-react";
 
 export default function AuthLayout({
   children,
@@ -11,12 +10,9 @@ export default function AuthLayout({
       <header className="px-6 py-4">
         <Link
           href="/"
-          className="inline-flex items-center gap-2 font-bold text-slate-900"
+          className="inline-flex min-h-9 items-center rounded-lg text-xl font-bold tracking-tight text-emerald-950 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-700"
         >
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-white">
-            <Car className="h-5 w-5" />
-          </span>
-          <span className="text-lg">GoRide</span>
+          GoRide
         </Link>
       </header>
       <main className="flex flex-1 items-center justify-center px-4 py-8">

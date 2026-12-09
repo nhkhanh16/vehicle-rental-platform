@@ -88,11 +88,11 @@ export default function RegisterPage() {
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-4">
         <label className="block text-sm font-medium text-slate-700">
-          Lo?i t?i kho?n
+          Loại tài khoản
           <select value={role} onChange={(event) => setRole(event.target.value as "RENTER" | "HOST")}
             className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5">
-            <option value="RENTER">Kh?ch thu? xe</option>
-            <option value="HOST">Ch? xe (c? th? cho thu? v? thu? xe)</option>
+            <option value="RENTER">Khách thuê xe</option>
+            <option value="HOST">Chủ xe (có thể cho thuê và thuê xe)</option>
           </select>
         </label>
         <div>

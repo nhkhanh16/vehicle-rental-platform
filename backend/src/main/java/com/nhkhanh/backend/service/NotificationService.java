@@ -1,44 +1,46 @@
 package com.nhkhanh.backend.service;
 
-import com.nhkhanh.backend.dto.NotificationResponse;
-import com.nhkhanh.backend.entity.Notification;
 import com.nhkhanh.backend.entity.User;
-import com.nhkhanh.backend.exception.ResourceNotFoundException;
-import com.nhkhanh.backend.repository.NotificationRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
 
-import java.util.List;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 public class NotificationService {
-    private final NotificationRepository notifications;
+    private static final Set<String> EMAIL_EVENTS = Set.of(
+            "BOOKING_CONFIRMED", "CONTRACT_AGREED", "BOOKING_CANCELLED", "PAYOUT_COMPLETED");
+    private static final ZoneId DISPLAY_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
-    @Transactional
+    private final JdbcTemplate jdbc;
+    private final JsonMapper json;
+
+    @Transactional(propagation = Propagation.MANDATORY)
     public void create(User recipient, String type, String title, String content,
                        String referenceType, Long referenceId) {
-        notifications.save(new Notification(recipient, type, title, content, referenceType, referenceId));
+        String eventId = UUID.randomUUID().toString();
+        Long userId = recipient.getId();
+        var payload = new Event(eventId, type, userId, title, content, referenceType, referenceId,
+                false, LocalDateTime.now(DISPLAY_ZONE),
+                EMAIL_EVENTS.contains(type) ? recipient.getContactEmail() : null);
+        jdbc.update("""
+                INSERT INTO outbox_events (event_id, aggregate_type, aggregate_id, event_type, routing_key, payload)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, eventId, referenceType == null ? "USER" : referenceType,
+                referenceId == null ? userId : referenceId, type, "goride.notification." + type.toLowerCase(Locale.ROOT),
+                json.writeValueAsString(payload));
     }
 
-    @Transactional(readOnly = true)
-    public List<NotificationResponse> listForUser(Long userId) {
-        return notifications.findAllByUserIdOrderByCreatedAtDescIdDesc(userId).stream()
-                .map(NotificationResponse::fromEntity)
-                .toList();
-    }
-
-    @Transactional
-    public NotificationResponse markRead(Long userId, Long notificationId) {
-        Notification notification = notifications.findByIdAndUserId(notificationId, userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Notification not found"));
-        notification.markRead();
-        return NotificationResponse.fromEntity(notification);
-    }
-
-    @Transactional
-    public void markAllRead(Long userId) {
-        notifications.findAllByUserIdAndReadFalse(userId).forEach(Notification::markRead);
-    }
+    private record Event(String eventId, String eventType, Long userId, String title, String content,
+                         String referenceType, Long referenceId, boolean isRead, LocalDateTime createdAt,
+                         String recipientEmail) {}
 }

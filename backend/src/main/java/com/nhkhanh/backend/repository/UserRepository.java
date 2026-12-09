@@ -15,6 +15,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @EntityGraph(attributePaths = {"account", "roles", "account.authProviders"})
     Optional<User> findWithAuthDetailsById(Long id);
 
+    Optional<User> findByAccountId(Long accountId);
+
     @Query("""
             SELECT DISTINCT u FROM User u
             JOIN FETCH u.account a

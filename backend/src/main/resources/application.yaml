@@ -8,6 +8,17 @@ spring:
     username: ${POSTGRES_USER}
     password: ${POSTGRES_PASSWORD}
     driver-class-name: org.postgresql.Driver
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:goride}
+    password: ${RABBITMQ_PASSWORD:}
+    connection-timeout: 3s
+    channel-rpc-timeout: 5s
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
   servlet:
     multipart:
       max-file-size: 8MB
@@ -37,6 +48,9 @@ spring:
 server:
   port: ${SERVER_PORT:8080}
 app:
+  notifications:
+    relay-enabled: ${NOTIFICATION_RELAY_ENABLED:true}
+    poll-delay: ${NOTIFICATION_RELAY_DELAY_MS:3000}
   ai:
     free-tier:
       allowed-model: gemini-3.1-flash-lite

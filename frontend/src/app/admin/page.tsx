@@ -13,9 +13,10 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import CashFlowOverview from "@/components/admin/CashFlowOverview";
+import BookingStatistics from "@/components/admin/BookingStatistics";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { getAllDocuments } from "@/services/authService";
-import { getAdminPaymentSummary, getPromotions, type AdminPaymentSummary } from "@/services/bookingService";
+import { getAdminPaymentSummary, listAdminPromotions, type AdminPaymentSummary } from "@/services/bookingService";
 import { getAdminUsers } from "@/services/adminUserService";
 import { DEMO_MODE } from "@/services/demoMode";
 import {
@@ -44,7 +45,7 @@ export default function AdminDashboardPage() {
   const [vehiclesError, setVehiclesError] = useState(false);
   const [cashFlow, setCashFlow] = useState<AdminPaymentSummary | null>(null);
   const [cashFlowError, setCashFlowError] = useState(false);
-  const promoCount = DEMO_MODE ? getPromotions().filter((promo) => promo.isActive).length : null;
+  const [promoCount, setPromoCount] = useState<number | null>(null);
 
   useEffect(() => {
     checkHealth()
@@ -57,6 +58,13 @@ export default function AdminDashboardPage() {
     if (!canManage) return;
 
     const controller = new AbortController();
+    listAdminPromotions(controller.signal)
+      .then((promotions) => {
+        if (!controller.signal.aborted) setPromoCount(promotions.filter((promo) => promo.isActive).length);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPromoCount(null);
+      });
     getAdminUsers({ query: "", role: "", status: "" }, controller.signal)
       .then((users) => {
         setUserCount(users.length);
@@ -113,14 +121,16 @@ export default function AdminDashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div>
+      <header className="rounded-2xl border border-emerald-200/80 bg-linear-to-r from-emerald-100/70 to-white p-5 sm:p-6">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">
           Tổng quan vận hành
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Theo dõi dòng tiền, hồ sơ và xe cần kiểm duyệt.
+          Theo dõi đơn thuê, dòng tiền, hồ sơ và xe cần kiểm duyệt.
         </p>
-      </div>
+      </header>
+
+      <BookingStatistics />
 
       {canManage && !DEMO_MODE && (cashFlow ? (
         <CashFlowOverview summary={cashFlow} href="/admin/payments" />
@@ -216,7 +226,7 @@ export default function AdminDashboardPage() {
             <p className="mt-3 text-2xl font-bold text-slate-900">{pendingKyc ?? "—"}</p>
         </Link>
 
-        {canManage && DEMO_MODE && <Link
+        {canManage && <Link
           href="/admin/promotions"
           className="rounded-2xl border border-slate-200 bg-white p-5 transition-colors hover:border-emerald-400"
         >
@@ -224,7 +234,7 @@ export default function AdminDashboardPage() {
             <span>Mã khuyến mãi đang bật</span>
             <Tag className="h-4 w-4 text-emerald-600" />
           </div>
-          <p className="mt-3 text-2xl font-bold text-slate-900">{promoCount}</p>
+          <p className="mt-3 text-2xl font-bold text-slate-900">{promoCount ?? "—"}</p>
         </Link>}
       </div>
     </div>

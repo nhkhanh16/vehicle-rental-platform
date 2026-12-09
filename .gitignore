@@ -9,6 +9,7 @@
 *.iml
 out/
 backend/target/
+notification-service/target/
 backend/data/kyc/
 backend/data/vehicles/
 

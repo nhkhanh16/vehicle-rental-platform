@@ -95,7 +95,9 @@ export default function BookingsPage() {
           </div>
         ) : (
           filtered.map((item) => {
-            const statusMeta = BOOKING_STATUS_META[item.status];
+            const statusMeta = item.status === "PENDING_PAYMENT" && item.holdActive === false
+              ? { label: "Hết hạn giữ chỗ", className: "bg-slate-100 text-slate-700" }
+              : BOOKING_STATUS_META[item.status];
             return (
               <Link
                 key={item.id}

@@ -1,5 +1,6 @@
 "use client";
 
+import ProfileEditor from "./ProfileEditor";
 import SignInRequired from "@/components/auth/SignInRequired";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { vietnamInputTime } from "@/utils/rentalTime";
@@ -96,6 +97,8 @@ function Profile({ user }: { user: User }) {
           </div>
         </div>
       </div>
+
+      <ProfileEditor user={user} />
 
       {canSubmit && <form
         onSubmit={handleSubmit}

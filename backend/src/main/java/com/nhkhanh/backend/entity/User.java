@@ -33,6 +33,9 @@ public class User {
     @Column(name = "avatar_url", length = 500)
     private String avatarUrl;
 
+    @Column(name = "delivery_address", length = 300)
+    private String deliveryAddress;
+
     @Column(name = "reputation_score", nullable = false)
     private int reputationScore = 100;
 
@@ -72,10 +75,11 @@ public class User {
         return roles.stream().anyMatch(r -> r.getName().equals(role.name()));
     }
 
-    public void updateProfile(String fullName, String contactEmail, String avatarUrl) {
+    public void updateProfile(String fullName, String contactEmail, String avatarUrl, String deliveryAddress) {
         this.fullName = fullName;
         this.contactEmail = contactEmail;
         this.avatarUrl = avatarUrl;
+        this.deliveryAddress = deliveryAddress;
     }
 
     /*

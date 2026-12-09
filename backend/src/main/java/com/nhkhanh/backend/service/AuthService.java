@@ -107,7 +107,7 @@ public class AuthService {
 
         User user = userAuthProviderRepository
                 .findByProviderAndProviderUserId(AuthProvider.GOOGLE, googleUser.subject())
-                .map(existingProvider -> resolveExistingGoogleUser(existingProvider, email, googleUser))
+                .map(existingProvider -> resolveExistingGoogleUser(existingProvider, email))
                 .orElseGet(() -> createGoogleUser(googleUser, email));
 
         return buildLoginResponse(user);
@@ -122,15 +122,13 @@ public class AuthService {
         return principal.user();
     }
 
-    private User resolveExistingGoogleUser(UserAuthProvider provider, String email, GoogleUserInfo googleUser) {
+    private User resolveExistingGoogleUser(UserAuthProvider provider, String email) {
         Account account = provider.getAccount();
         if (account.getStatus() != UserStatus.ACTIVE) {
             throw new DisabledException("Account is not active");
         }
-        User user = account.getUser();
-        if (user == null) {
-            throw new IllegalStateException("Google account is missing user profile");
-        }
+        User user = userRepository.findByAccountId(account.getId())
+                .orElseThrow(() -> new IllegalStateException("Google account is missing user profile"));
         if (isInternalUser(user)) {
             throw new AccessDeniedException("Internal accounts cannot sign in with Google");
         }
@@ -138,13 +136,6 @@ public class AuthService {
         if (!email.equals(provider.getEmail())) {
             provider.updateEmail(email);
         }
-        String updatedEmail = (user.getContactEmail() == null || user.getContactEmail().isBlank())
-                ? email
-                : user.getContactEmail();
-        String updatedAvatar = (googleUser.avatarUrl() != null && !googleUser.avatarUrl().isBlank())
-                ? googleUser.avatarUrl()
-                : user.getAvatarUrl();
-        user.updateProfile(user.getFullName(), updatedEmail, updatedAvatar);
         return user;
     }
 
@@ -178,7 +169,7 @@ public class AuthService {
         return new LoginResponse(
                 jwtService.generateToken(user.getId()),
                 "Bearer",
-                UserResponse.fromEntity(user)
+                UserResponse.fromProfile(user)
         );
     }
 

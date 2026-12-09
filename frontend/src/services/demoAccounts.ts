@@ -1,13 +1,13 @@
 import { SEED_USERS } from "@/data/seed";
 import type { User, UserStatus } from "@/types/rental";
 import type { RegisterInput } from "./authService";
-import { loadFromStorage, saveToStorage } from "./storage";
+import { loadFromStorage, saveToStorage, withMockStorageLock } from "./storage";
 
 const ACCOUNTS = "accounts";
 const SESSION = "goride_demo_session";
 export const DEMO_PASSWORD = "GoRideDemo!";
 
-type MockAccount = { user: User; passwordDigest?: string };
+type MockAccount = { user: User; passwordDigest?: string; passwordPhone?: string };
 
 function accounts() {
   return loadFromStorage<MockAccount[]>(ACCOUNTS, SEED_USERS.map((user) => ({ user })));
@@ -33,6 +33,26 @@ export function currentDemoUser(): User | null {
   return listDemoUsers().find((user) => user.id === id && user.status === "ACTIVE") ?? null;
 }
 
+export function updateDemoProfile(profile: Pick<User, "fullName" | "phone" | "email" | "deliveryAddress" | "avatarUrl">) {
+  return withMockStorageLock(() => {
+    const current = currentDemoUser();
+    const all = accounts();
+    const account = all.find(({ user }) => user.id === current?.id);
+    if (!current || !account) throw new Error("Vui lòng đăng nhập để cập nhật hồ sơ.");
+    if (!profile.phone) throw new Error("Tài khoản đăng nhập bằng mật khẩu cần có số điện thoại.");
+    if (all.some(({ user }) => user.id !== current.id && user.phone === profile.phone)) {
+      throw new Error("Số điện thoại này đã được dùng cho một tài khoản khác.");
+    }
+    const updated = { ...current, ...profile };
+    saveToStorage(ACCOUNTS, all.map((item) => item === account ? {
+      ...account,
+      user: updated,
+      passwordPhone: account.passwordPhone ?? current.phone ?? undefined,
+    } : item));
+    return updated;
+  });
+}
+
 async function hashDemoPassword(phone: string, password: string) {
   const bytes = new TextEncoder().encode(`${phone}:${password}`);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
@@ -43,7 +63,7 @@ export async function loginDemoUser(phone: string, password: string, portal: "US
   const normalizedPhone = phone.trim();
   const account = accounts().find(({ user }) => user.phone === normalizedPhone);
   if (!account || (account.passwordDigest
-    ? account.passwordDigest !== await hashDemoPassword(normalizedPhone, password)
+    ? account.passwordDigest !== await hashDemoPassword(account.passwordPhone ?? normalizedPhone, password)
     : password !== DEMO_PASSWORD)) {
     throw new Error("Số điện thoại hoặc mật khẩu không chính xác.");
   }

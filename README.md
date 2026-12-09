@@ -1,156 +1,98 @@
 # GoRide
 
-Nền tảng thuê xe tự lái dùng Next.js, Spring Boot và PostgreSQL. Luồng chính gồm đăng và duyệt xe, đặt cọc, ký hợp đồng, giao nhận xe và quyết toán.
+Nền tảng thuê xe tự lái với Next.js, Spring Boot và PostgreSQL. GoRide hỗ trợ đăng và duyệt xe, đặt cọc, xác nhận hợp đồng, giao nhận xe và quyết toán cho chủ xe. Dịch vụ thông báo dùng RabbitMQ và MySQL để lưu thông báo trong ứng dụng và gửi email tùy cấu hình.
 
-## Chạy trên máy
+## Chạy nhanh bằng Docker
 
-Cần Docker Compose và Node.js 20.9 trở lên. Chạy các lệnh dưới đây từ thư mục gốc.
+Cài **Docker Desktop** và **Node.js 22**. Mở Docker Desktop rồi mở PowerShell tại thư mục chứa `docker-compose.yml`. Chạy lệnh setup lần đầu để tạo cấu hình, sau đó chạy Docker để khởi động GoRide.
 
 ```powershell
 node scripts/setup-env.mjs
 docker compose up -d --build
-docker compose ps
 ```
 
-Script chuẩn bị `backend/.env`. Flyway dùng `V1` để tạo schema và `V2` để nạp dữ liệu mẫu. Bản schema gộp dành cho cơ sở dữ liệu mới. Mở [GoRide](http://localhost:3000), [trang quản trị](http://localhost:3000/admin/login) hoặc [Swagger API](http://localhost:8080/swagger-ui/index.html). Dùng `docker compose logs -f backend frontend` để xem log và `docker compose stop` để dừng.
+Script tạo `backend/.env`, `.env` và `frontend/.env.local` nếu thiếu. Mật khẩu và khóa đã đặt được giữ lại. Docker Compose tự đọc cấu hình và khởi động cả sáu dịch vụ. Trên PostgreSQL mới, Flyway chạy `V1__init_schema.sql` để tạo bảng và `V2__seed_demo_data.sql` để nạp dữ liệu mẫu. Notification Service tự khởi tạo schema MySQL riêng.
 
-### Tài khoản mẫu
+| Mở sau khi khởi động | Địa chỉ |
+| --- | --- |
+| GoRide | [localhost:3000](http://localhost:3000) |
+| Trang quản trị | [localhost:3000/admin/login](http://localhost:3000/admin/login) |
+| Swagger của Core | [localhost:8080/swagger-ui/index.html](http://localhost:8080/swagger-ui/index.html) |
+| Thông báo | [localhost:3000/notifications](http://localhost:3000/notifications) |
+| RabbitMQ Management | [localhost:15672](http://localhost:15672) |
 
-| Vai trò | Số điện thoại |
+| Việc cần làm | Lệnh |
+| --- | --- |
+| Kiểm tra dịch vụ đã chạy | `docker compose ps` |
+| Xem lỗi khởi động | `docker compose logs --tail 80 backend notification-service frontend` |
+| Dừng và giữ dữ liệu | `docker compose stop` |
+| Chạy lại sau khi dừng | `docker compose up -d` |
+
+Nếu Docker báo không nhận cấu hình `include`, cập nhật Docker Desktop. [Tài liệu Docker Compose](https://docs.docker.com/reference/compose-file/include/)
+
+### Thử một chuyến thuê
+
+| Tài khoản mẫu | Số điện thoại |
 | --- | --- |
 | Khách thuê | `0900000004` |
-| Chủ xe | `0900000003` |
+| Chủ xe, đồng thời có quyền thuê xe | `0900000003` |
 | Admin | `0900000001` |
 | Nhân viên | `0900000002` |
 
-Dùng mật khẩu `DEMO_SEED_PASSWORD` trong `backend/.env` lúc Flyway nạp dữ liệu lần đầu. Đăng nhập khách thuê và chủ xe tại [trang đăng nhập](http://localhost:3000/login). Admin và nhân viên dùng [trang quản trị](http://localhost:3000/admin/login).
+Dùng `DEMO_SEED_PASSWORD` trong `backend/.env` nếu database được tạo mới bằng script. Nếu đang dùng volume cũ, mật khẩu vẫn là giá trị lúc Flyway V2 nạp dữ liệu. Khách thuê và chủ xe đăng nhập ở trang GoRide, admin và nhân viên dùng trang quản trị.
 
-Bộ mẫu có 14 xe kèm ảnh minh họa ở TP. Hồ Chí Minh, Hà Nội và Đà Nẵng. Trang tìm xe có 12 xe công khai, chia thành hai trang. Bốn đơn mẫu thể hiện các trạng thái chờ cọc, đã xác nhận, đã hoàn tất và đã hủy. Đơn hoàn tất có hợp đồng, biên bản bàn giao và đánh giá.
+Tài khoản mẫu đã có số điện thoại. Dữ liệu seed có sẵn địa chỉ giao xe cho khách thuê và chủ xe mẫu. Tài khoản Google mới cần bổ sung số điện thoại trong **Hồ sơ** trước khi đặt xe. Khi chọn giao tận nơi, checkout điền sẵn địa chỉ đã lưu để bạn tìm gợi ý hoặc ghim vị trí trên bản đồ.
 
-Flyway `V2` lưu đường dẫn ảnh. Khi khởi động, backend chép ảnh mẫu còn thiếu vào volume `vehicle_image_data` khi dùng Docker hoặc vào `backend/data/vehicles` khi chạy backend trực tiếp theo cấu hình mặc định.
+**Xem demo:** Bốn đơn `GORIDE-DEMO-001` đến `GORIDE-DEMO-004` đã hoàn tất. Mở **Chuyến đi của tôi** để xem hợp đồng, giao nhận và đánh giá. Trên trang **Thanh toán** của admin, các khoản cọc và quyết toán mẫu được ghi nhận bằng giao dịch mô phỏng.
 
-Để thử một chuyến, nộp CCCD và bằng lái của khách tại trang Hồ sơ rồi dùng admin duyệt. Chọn xe đang hoạt động, đặt giờ nhận và trả, bấm **Thanh toán nhanh (Test)**, ký hợp đồng bằng cả hai tài khoản rồi xác nhận nhận và trả xe.
+**Thử luồng từ đầu:** Tạo đơn mới với lịch trống. Nếu cần, nộp KYC tại **Hồ sơ** và duyệt bằng tài khoản admin. Chọn **Tự nhận xe** và **Thanh toán nhanh (Test)** để thử đặt cọc trong môi trường phát triển. Chuyển giữa khách thuê và chủ xe để đồng ý hợp đồng rồi xác nhận giao, trả xe.
 
-### Chạy backend và frontend trực tiếp
+## Cấu hình tính năng tùy chọn
 
-Cần Java 21, Node.js và PostgreSQL 16. Có thể dùng Docker để chạy riêng PostgreSQL. Nếu đang chạy toàn bộ ứng dụng bằng Compose, dừng frontend và backend trước để giải phóng cổng 3000 và 8080.
+Chỉ điền các biến của tính năng cần sử dụng. Cấu hình mẫu có ở [thư mục gốc](.env.example), [Core Backend](backend/.env.example) và [frontend](frontend/.env.example). Giữ các file env thật và khóa bí mật ngoài Git.
+
+| Tính năng | File và biến cấu hình |
+| --- | --- |
+| **Geoapify và giao xe tận nơi** | Với Docker, điền `GEOAPIFY_API_KEY` và `NEXT_PUBLIC_GEOAPIFY_MAP_KEY` trong `.env` gốc. Khi chạy trực tiếp, đặt key server trong `backend/.env` và key bản đồ trong `frontend/.env.local`. Giới hạn key bản đồ theo origin `http://localhost:3000`. Chủ xe cần bật giao tận nơi và đặt mức phí cùng khoảng cách giao tối đa. [Tạo API key Geoapify](https://myprojects.geoapify.com/help/api-keys/) |
+| **VNPay Sandbox** | Điền `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET` và `VNPAY_URL` trong `backend/.env` theo thông tin merchant. Đặt `VNPAY_RETURN_URL=http://localhost:3000/payments/vnpay-return`. Nếu thử IPN, cấu hình URL HTTPS công khai trỏ tới `/api/v1/payments/vnpay/ipn` của backend. [Đăng ký Sandbox](https://sandbox.vnpayment.vn/devreg/) · [Tài liệu VNPay](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html) |
+| **Đăng nhập Google** | Tạo OAuth Client ID loại Web application và thêm `http://localhost:3000` vào Authorized JavaScript origins. Dùng cùng Client ID cho `GOOGLE_CLIENT_ID` trong `backend/.env` và `NEXT_PUBLIC_GOOGLE_CLIENT_ID` trong `.env` gốc khi chạy Docker hoặc `frontend/.env.local` khi chạy trực tiếp. [Hướng dẫn Google](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid) |
+| **Trợ lý Gemini** | Tạo API key trong Google AI Studio. Đặt `GOOGLE_API_KEY` trong `backend/.env` và giữ tên `GEMINI_MODEL` theo mẫu backend. [Google AI Studio](https://aistudio.google.com/) |
+| **Email thông báo** | Trong `.env` gốc, đặt `NOTIFICATION_MAIL_ENABLED=true`, `NOTIFICATION_SMTP_USER` và `NOTIFICATION_SMTP_PASSWORD`. Với Gmail, dùng App Password. Xem cách kiểm tra người nhận, RabbitMQ và MySQL trong [hướng dẫn thông báo](huongdannoti.md). |
+
+Sau khi sửa cấu hình Docker, chạy lại lệnh `up` ở trên. Khi chạy trực tiếp, khởi động lại ứng dụng đã đổi cấu hình. `NEXT_PUBLIC_DEMO_MODE=true` chạy dữ liệu mô phỏng trong trình duyệt. Giữ `false` để kiểm tra API và thông báo thật.
+
+## Chạy Core và frontend trực tiếp
+
+Cài **Java 21**. Sau khi chạy `node scripts/setup-env.mjs`, dừng Core và frontend trên Docker nếu chúng đang chạy, rồi giữ cơ sở dữ liệu, broker và Notification Service trong Docker.
 
 ```powershell
-node scripts/setup-env.mjs
 docker compose stop frontend backend
-docker compose up -d postgres
+docker compose up -d --build postgres rabbitmq notification-mysql notification-service
 ```
 
-Mở hai cửa sổ PowerShell tại thư mục gốc và chạy mỗi khối lệnh trong một cửa sổ.
-Nếu là chạy trực tiếp bằng postgres trên máy thì tạo trước database "vehicle_rental_db"
-nếu chạy bằng docker thì không cần tạo trước
+Trong `backend/.env`, dùng `DB_HOST=localhost`, `POSTGRES_PORT=5432`, `RABBITMQ_HOST=localhost` và `RABBITMQ_PORT=5672`. Chép `RABBITMQ_USER` và `RABBITMQ_PASSWORD` từ `.env` gốc. Nếu dùng PostgreSQL có sẵn trên máy, thay thông tin kết nối và tạo database trước.
+
+Mở hai cửa sổ PowerShell tại thư mục gốc. Chạy Core ở cửa sổ thứ nhất.
 
 ```powershell
 cd backend
 .\mvnw.cmd spring-boot:run
 ```
 
+Chạy frontend ở cửa sổ thứ hai. Với `frontend/.env.local` đã có từ trước, kiểm tra `NEXT_PUBLIC_API_URL=http://localhost:8080/api/v1` và `NOTIFICATION_API_URL=http://localhost:8081`. Đây là các giá trị mặc định trong file script tạo.
+
 ```powershell
 cd frontend
-if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }
 npm ci
 npm run dev
 ```
 
-Khi dùng PostgreSQL riêng, đặt thông tin kết nối trong `backend/.env`. Frontend đọc `NEXT_PUBLIC_API_URL=http://localhost:8080/api/v1` và `NEXT_PUBLIC_DEMO_MODE=false` từ `frontend/.env.local`.
+Để chạy cả Notification Service trong IntelliJ hoặc lần theo thông báo qua Outbox, Inbox và DLQ, xem [hướng dẫn thông báo](huongdannoti.md).
 
-## Cấu hình dịch vụ ngoài
+## Tiến độ
 
-GoRide dùng chế độ API mặc định. Đặt `NEXT_PUBLIC_DEMO_MODE=true` nếu muốn thử dữ liệu mẫu lưu trong trình duyệt. Khi chạy Compose, biến này nằm trong `.env` ở thư mục gốc. Tạo file gốc từ mẫu nếu chưa có.
-
-```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-```
-
-Tham khảo các file mẫu ở [thư mục gốc](.env.example), [backend](backend/.env.example) và [frontend](frontend/.env.example). Giữ khóa bí mật và các file cấu hình thật ngoài Git. Sau khi sửa biến cho Compose, chạy `docker compose up -d backend frontend` để nạp cấu hình mới. Khi chạy trực tiếp, khởi động lại các tiến trình liên quan.
-
-### Geoapify và giao xe tận nơi
-
-1. Tạo project trong Geoapify MyProjects và dùng hai API key. Key trình duyệt dùng để tải bản đồ. Giới hạn key này theo origin `http://localhost:3000` hoặc referrer `http://localhost:3000/*`. Key backend dùng cho gợi ý địa chỉ, tra địa chỉ từ tọa độ và tính tuyến đường. [Hướng dẫn API key của Geoapify](https://myprojects.geoapify.com/help/api-keys/)
-2. Khi chạy Compose, đặt cả hai biến dưới đây trong `.env` ở thư mục gốc. Khi chạy trực tiếp, đặt `GEOAPIFY_API_KEY` trong `backend/.env` và `NEXT_PUBLIC_GEOAPIFY_MAP_KEY` trong `frontend/.env.local`.
-
-   ```dotenv
-   GEOAPIFY_API_KEY=<server-key>
-   NEXT_PUBLIC_GEOAPIFY_MAP_KEY=<browser-key>
-   ```
-
-3. Trên trang quản lý xe, chủ xe bật **Giao xe tận nơi** và đặt quãng đường tối đa cùng đơn giá mỗi km. Khi đặt xe, chọn **Giao xe tận nơi** rồi chọn địa chỉ trên bản đồ. Backend tính phí theo quãng đường lái xe một chiều và từ chối điểm giao vượt giới hạn.
-
-Nếu bản đồ không tải, kiểm tra key trình duyệt và origin. Nếu tìm địa chỉ hoặc báo giá giao xe lỗi, kiểm tra key backend và log dịch vụ `backend`.
-
-### VNPay Sandbox
-
-1. Đăng ký merchant môi trường test và lấy `TmnCode` cùng `HashSecret` từ thông tin VNPay cấp. [Đăng ký VNPay Sandbox](https://sandbox.vnpayment.vn/devreg/)
-2. Điền các biến sau vào `backend/.env` cho cả hai cách chạy. Dùng URL Sandbox do VNPay cấp cho tài khoản của bạn.
-
-   ```dotenv
-   VNPAY_TMN_CODE=<sandbox-terminal-code>
-   VNPAY_HASH_SECRET=<sandbox-hash-secret>
-   VNPAY_URL=https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
-   VNPAY_RETURN_URL=http://localhost:3000/payments/vnpay-return
-   ```
-
-3. **Return URL** đưa trình duyệt khách về GoRide. Để thử **IPN**, cấu hình địa chỉ HTTPS công khai của backend trong terminal Sandbox, ví dụ `https://<backend-host>/api/v1/payments/vnpay/ipn`. VNPay cần gọi được địa chỉ này từ máy chủ của họ. [Tài liệu kết nối VNPay](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html)
-4. Khởi động lại backend, tạo đơn có cọc rồi chọn **Thanh toán cọc qua VNPay**. Dùng thẻ test do VNPay cung cấp. Sau khi quay về, kiểm tra đơn chuyển sang `CONFIRMED` và giao dịch xuất hiện trong trang thanh toán của admin. [Danh sách thẻ test](https://sandbox.vnpayment.vn/apis/vnpay-demo/)
-
-Nếu nút VNPay chưa xuất hiện, dùng token đăng nhập để gọi `GET /api/v1/payments/config` và kiểm tra `vnpayEnabled: true`. Khi thử nút chi cho chủ xe, `VNPAY_ADMIN_PAYOUT_RETURN_URL` mặc định trỏ về `http://localhost:3000/admin/payments`.
-
-Nút **Thanh toán nhanh (Test)** dùng để thử các bước của chuyến thuê bằng giao dịch mô phỏng. `PAYMENT_SIMULATION_ENABLED` hiện chỉ kiểm soát các endpoint mock cũ và chưa tắt được nút thanh toán nhanh.
-
-### Google Login
-
-1. Trong Google Cloud, cấu hình thông tin ứng dụng trong Google Auth Platform. Tạo OAuth Client ID loại **Web application** và thêm `http://localhost` cùng `http://localhost:3000` vào **Authorized JavaScript origins**. Nếu ứng dụng đang ở chế độ Testing và Google yêu cầu, thêm tài khoản thử nghiệm trong **Audience**. [Hướng dẫn Google Identity Services](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid)
-2. Điền cùng một Web Client ID vào hai biến. GoRide nhận ID token từ nút đăng nhập Google và xác thực ở backend.
-
-   | Biến | Docker Compose | Chạy trực tiếp |
-   | --- | --- | --- |
-   | `GOOGLE_CLIENT_ID` | `backend/.env` | `backend/.env` |
-   | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | `.env` ở thư mục gốc | `frontend/.env.local` |
-
-3. Khởi động lại backend và frontend, rồi thử nút Google tại [trang đăng nhập](http://localhost:3000/login). Nếu gặp lỗi origin, đối chiếu giao thức, tên máy và cổng trên trình duyệt với cấu hình trong Google Cloud. Đăng nhập bằng số điện thoại vẫn dùng được khi chưa cấu hình Google.
-
-### Cấu hình Gemini key cho SpringAI ChatBot
-
-1.Truy cập Google AI Studio tại https://aistudio.google.com/ và đăng nhập bằng tài khoản Google.
-Chọn Get API key → Create API key.
-2.Tạo API key trong dự án miễn phí (không bật Cloud Billing để đảm bảo không phát sinh chi phí ngoài Free Tier).
-3.Sao chép key (dạng AIza...) và chỉ lưu tại biến môi trường Backend, tuyệt đối không commit lên Git hay đưa vào Frontend.
-
-Tại file backend/.env : 
-GOOGLE_API_KEY=                                    <= Viết api key vào đây
-GEMINI_MODEL=gemini-3.1-flash-lite
-
-## Tiến độ hoàn thành
-
-### Hạ tầng & Kiểm thử
-
-Chạy đồng bộ Frontend, Backend, PostgreSQL qua Docker Compose. Flyway quản lý schema và dữ liệu mẫu.
-
-Đạt **32/33 test backend** (**12/12 test đặt xe**), đã kiểm tra build frontend và đăng nhập 3 vai trò mẫu.
-
-### Nghiệp vụ cốt lõi (đã hoàn thiện API)
-
-- **Tài khoản & phân quyền** (đăng nhập số điện thoại, quản lý vai trò).
-- **KYC** (nộp giấy tờ, duyệt hồ sơ, kiểm tra điều kiện đặt xe).
-- **Quản lý xe** (đăng/duyệt xe, tải ảnh, tìm kiếm, quản lý lịch).
-- **Đặt xe** (báo giá, giao xe tận nơi qua Geoapify, giữ lịch, hủy đơn).
-- **Hợp đồng & bàn giao** (hai bên ký hợp đồng, xác nhận nhận/trả xe).
-- **Đánh giá chuyến hoàn tất và thông báo trong ứng dụng.**
-
-### Đăng nhập Google & Thanh toán (mức nền tảng)
-
-- Tích hợp Google Identity Services.
-- Có thanh toán nhanh, VNPay Sandbox (Return/IPN), sổ giao dịch, quy tắc hoàn cọc và yêu cầu rút tiền.
-- Cọc mặc định **30%** cấu hình theo xe, hoa hồng **15%** tổng đơn khấu trừ từ tiền cọc khi quyết toán.
-
-### Thiếu
-
-- **Khuyến mãi.** Mới chỉ có giao diện demo trên trình duyệt, chưa triển khai Backend/API.
-- **Đăng nhập Google.** Còn 1 lỗi trong bộ test cần khắc phục.
-- **Thu cọc VNPay.** Chưa xác nhận luồng VNPay Sandbox qua trình duyệt từ đầu đến cuối. Cần khóa endpoint thanh toán nhanh khi tắt chế độ mô phỏng.
+- **Đã có** tài khoản và phân quyền, KYC, đăng và duyệt xe, báo giá và giao tận nơi, đặt cọc, khuyến mãi, hợp đồng, bàn giao, đánh giá và quyết toán.
+- **Thông báo** chạy qua PostgreSQL Outbox, RabbitMQ và MySQL Inbox. Đã kiểm tra broker dừng rồi chạy lại, bản tin trùng, DLQ và lỗi gửi email qua SMTP cục bộ.
+- **Thanh toán** có thanh toán nhanh, VNPay Sandbox Return/IPN, hoàn cọc theo quy tắc và yêu cầu rút tiền. Cọc mặc định là 30% theo cấu hình xe, hoa hồng 15% được trừ khi quyết toán. Luồng Sandbox toàn trình vẫn cần xác minh. Nút thanh toán nhanh hiện vẫn hoạt động khi tắt cấu hình mô phỏng, nên chỉ dùng trong môi trường phát triển.
+- **Google Login** đã tích hợp Google Identity Services. Bộ kiểm thử trước đó còn ghi nhận một lỗi ở luồng này.
 

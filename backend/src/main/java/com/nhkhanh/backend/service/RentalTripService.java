@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -43,16 +44,16 @@ public class RentalTripService {
     private final RentalContractPdf contractPdf;
 
     @Transactional(readOnly = true)
-    public RentalContractResponse getContract(Long bookingId, User user) {
+    public Optional<RentalContractResponse> getContract(Long bookingId, User user) {
         UserRole role = participant(bookings.findById(bookingId).orElseThrow(() -> bookingNotFound(bookingId)), user);
-        return RentalContractResponse.fromEntity(findContract(bookingId), role);
+        return contracts.findByBookingId(bookingId).map(contract -> RentalContractResponse.fromEntity(contract, role));
     }
 
     @Transactional(readOnly = true)
     public byte[] exportContract(Long bookingId, User user) {
         var booking = bookings.findById(bookingId).orElseThrow(() -> bookingNotFound(bookingId));
-        participant(booking, user);
-        return contractPdf.generate(findContract(bookingId));
+        UserRole role = participant(booking, user);
+        return contractPdf.generate(findContract(bookingId), role);
     }
 
     @Transactional
@@ -92,7 +93,7 @@ public class RentalTripService {
         if (role == UserRole.HOST) contract.confirmByHost(now);
         else contract.confirmByRenter(now);
         User recipient = role == UserRole.HOST ? booking.getRenter() : booking.getVehicle().getHost();
-        notifications.create(recipient, "CONTRACT_SIGNED", "Đã có xác nhận hợp đồng",
+        notifications.create(recipient, "CONTRACT_AGREED", "Đã có xác nhận hợp đồng",
                 (role == UserRole.HOST ? "Chủ xe" : "Khách thuê") + " đã đồng ý hợp đồng chuyến đi "
                         + booking.getBookingCode() + ".",
                 "BOOKING", booking.getId());

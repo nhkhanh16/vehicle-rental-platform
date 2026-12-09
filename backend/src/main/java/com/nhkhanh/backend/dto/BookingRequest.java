@@ -14,7 +14,8 @@ public record BookingRequest(
         DeliveryType deliveryType,
         @Size(max = 300) String deliveryAddress,
         Double deliveryLat,
-        Double deliveryLng
+        Double deliveryLng,
+        @Size(max = 30) String promoCode
 ) {
 }
 

@@ -15,6 +15,7 @@ export const SEED_USERS: User[] = [
     id: 1,
     email: "renter@demo.goride.test",
     phone: "0901234567",
+    deliveryAddress: "18 Nguyễn Trãi, Quận 1, TP. Hồ Chí Minh",
     fullName: "Nguyễn Minh Khoa",
     authProvider: "LOCAL",
     role: "RENTER",
@@ -26,6 +27,7 @@ export const SEED_USERS: User[] = [
     id: 2,
     email: "host@demo.goride.test",
     phone: "0912345678",
+    deliveryAddress: "135 Nam Kỳ Khởi Nghĩa, Quận 1, TP. Hồ Chí Minh",
     fullName: "Trần Hoàng Nam",
     authProvider: "LOCAL",
     role: "HOST",
@@ -336,7 +338,7 @@ export const SEED_BOOKINGS: Booking[] = [
     totalAmount: 2160000,
     onlineHoldAmount: 648000,
     directPayAmount: 1512000,
-    status: "CONFIRMED",
+    status: "COMPLETED",
     createdAt: "2026-11-28T10:15:00Z",
   },
 ];
@@ -349,30 +351,45 @@ export const SEED_CONTRACTS: RentalContract[] = [
     collateralType: "MOTORBIKE_AND_REG",
     collateralNote: "Xe máy kèm cà vẹt gốc hoặc 15.000.000đ tiền mặt",
     hostConfirmedAt: "2026-11-28T10:30:00Z",
-    status: "HOST_CONFIRMED",
+    renterConfirmedAt: "2026-11-28T10:45:00Z",
+    status: "SIGNED",
   },
 ];
 
-export const SEED_HANDOVERS: HandoverRecord[] = [];
+export const SEED_HANDOVERS: HandoverRecord[] = [
+  {
+    id: 1,
+    bookingId: 1,
+    handoverType: "CHECK_IN",
+    odoReading: 12400,
+    fuelLevelPct: 95,
+    conditionNotes: "Hai bên đã xác nhận nhận xe.",
+    hostConfirmedAt: "2026-12-01T08:00",
+    renterConfirmedAt: "2026-12-01T08:00",
+    createdAt: "2026-12-01T08:00",
+  },
+  {
+    id: 2,
+    bookingId: 1,
+    handoverType: "CHECK_OUT",
+    odoReading: 12580,
+    fuelLevelPct: 70,
+    conditionNotes: "Xe được trả đúng giờ.",
+    hostConfirmedAt: "2026-12-03T18:00",
+    renterConfirmedAt: "2026-12-03T18:00",
+    createdAt: "2026-12-03T18:00",
+  },
+];
 
 export const SEED_REVIEWS: Review[] = [
   {
     id: 1,
     bookingId: 1,
     vehicleId: 1,
-    reviewerName: "Phạm Quốc Bảo",
+    reviewerName: "Nguyễn Minh Khoa",
     rating: 5,
     comment: "Xe rất mới và sạch sẽ, chủ xe giao xe đúng giờ, nhiệt tình.",
-    createdAt: "2026-11-15T14:20:00Z",
-  },
-  {
-    id: 2,
-    bookingId: 1,
-    vehicleId: 2,
-    reviewerName: "Lê Thu Hà",
-    rating: 5,
-    comment: "VF8 chạy cực kỳ êm, công nghệ hỗ trợ lái rất thích.",
-    createdAt: "2026-11-18T09:10:00Z",
+    createdAt: "2026-12-03T19:00",
   },
 ];
 
@@ -380,11 +397,12 @@ export const SEED_NOTIFICATIONS: NotificationItem[] = [
   {
     id: 1,
     userId: 1,
-    type: "BOOKING_CONFIRMED",
-    title: "Đơn đặt xe BK-20261101 đã được xác nhận",
-    content: "Chủ xe Trần Hoàng Nam đã xác nhận hợp đồng điện tử HD-20261101.",
+    type: "BOOKING_COMPLETED",
+    title: "Chuyến thuê BK-20261101 đã hoàn tất",
+    content: "Hai bên đã xác nhận trả xe. Bạn có thể xem lại hợp đồng và xác nhận giao nhận.",
+    bookingId: 1,
     isRead: false,
-    createdAt: "2026-11-28T10:30:00Z",
+    createdAt: "2026-12-03T18:00",
   },
   {
     id: 2,

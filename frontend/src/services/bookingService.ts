@@ -100,9 +100,25 @@ export function getPromotions(): Promotion[] {
   return rentalState().promotions;
 }
 
+function mapPromotion(promotion: Promotion): Promotion {
+  return { ...promotion, validFrom: promotion.validFrom + "+07:00", validTo: promotion.validTo + "+07:00" };
+}
+
+export async function listAdminPromotions(signal?: AbortSignal): Promise<Promotion[]> {
+  if (DEMO_MODE) return getPromotions();
+  const list = await apiRequest<Promotion[]>("/admin/promotions", { signal });
+  return list.map(mapPromotion);
+}
+
 export async function createPromotion(user: User, payload: Omit<Promotion, "id" | "usedCount">): Promise<Promotion> {
   assertAdmin(user);
   const code = payload.code.trim().toUpperCase();
+  if (!DEMO_MODE) {
+    return mapPromotion(await apiRequest<Promotion>("/admin/promotions", {
+      method: "POST",
+      body: JSON.stringify({ ...payload, code }),
+    }));
+  }
   const start = rentalTime(payload.validFrom);
   const end = rentalTime(payload.validTo);
   if (!/^[A-Z0-9_-]{2,30}$/.test(code) || !Number.isInteger(payload.discountValue) ||
@@ -122,11 +138,20 @@ export async function createPromotion(user: User, payload: Omit<Promotion, "id" 
   });
 }
 
-export async function togglePromotionStatus(user: User, id: number): Promise<Promotion[]> {
+export async function setPromotionStatus(user: User, id: number, isActive: boolean): Promise<Promotion> {
   assertAdmin(user);
+  if (!DEMO_MODE) {
+    return mapPromotion(await apiRequest<Promotion>(`/admin/promotions/${id}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ isActive }),
+    }));
+  }
   return transact((state) => {
-    state.promotions = state.promotions.map((promo) => promo.id === id ? { ...promo, isActive: !promo.isActive } : promo);
-    return state.promotions;
+    const index = state.promotions.findIndex((promo) => promo.id === id);
+    if (index < 0) throw new Error("Không tìm thấy mã khuyến mãi.");
+    const updated = { ...state.promotions[index], isActive };
+    state.promotions[index] = updated;
+    return updated;
   });
 }
 
@@ -222,6 +247,7 @@ interface BookingApiDto {
   holdActive: boolean;
   id: number;
   bookingCode: string;
+  promotionCode?: string | null;
   renterId: number;
   vehicleId: number;
   vehicleTitle: string;
@@ -258,6 +284,7 @@ function mapBooking(dto: BookingApiDto): Booking {
   return {
     id: dto.id,
     bookingCode: dto.bookingCode,
+    promotionCode: dto.promotionCode ?? undefined,
     renterId: dto.renterId,
     renterName: dto.renterName,
     hostId: dto.hostId,
@@ -346,6 +373,7 @@ export async function getBookingQuote(
       pickupTime,
       returnTime,
       deliveryType,
+      promoCode: promoCode?.trim() || undefined,
       ...(deliveryType === "DELIVERY" && deliveryLocation ? {
         deliveryAddress: deliveryLocation.address,
         deliveryLat: deliveryLocation.lat,
@@ -425,6 +453,9 @@ interface CreateBookingInput extends Omit<PricingInput, "vehicle"> {
 }
 
 export async function createBooking(user: User, payload: CreateBookingInput): Promise<Booking> {
+  if (!/^0[0-9]{9}$/.test(user.phone ?? "")) {
+    throw new Error("Vui lòng cập nhật số điện thoại trong Hồ sơ trước khi đặt xe.");
+  }
   if (!DEMO_MODE) {
     if (user.status !== "ACTIVE" || (user.role !== "RENTER" && user.role !== "HOST")) {
       throw new Error("Tài khoản này không thể đặt xe.");
@@ -440,6 +471,7 @@ export async function createBooking(user: User, payload: CreateBookingInput): Pr
         pickupTime: payload.pickupTime,
         returnTime: payload.returnTime,
         deliveryType: payload.deliveryType,
+        promoCode: payload.promoCode?.trim() || undefined,
         ...(payload.deliveryType === "DELIVERY" && payload.deliveryLocation ? {
           deliveryAddress: payload.deliveryLocation.address,
           deliveryLat: payload.deliveryLocation.lat,
@@ -568,10 +600,11 @@ export async function getBookingDetails(id: number, user: User, signal?: AbortSi
 
     const booking = mapBooking(bookingDto);
     if (!getBookingRole(booking, user)) return null;
+    if (booking.status === "PENDING_PAYMENT") return { booking, handovers: [] };
     const [contractDto, handovers, review] = await Promise.all([
       optionalApiRequest<ContractApiDto>(`/bookings/${id}/contract`, { signal }),
       apiRequest<HandoverApiDto[]>(`/bookings/${id}/handovers`, { signal }),
-      optionalApiRequest<Review>(`/bookings/${id}/review`, { signal }),
+      booking.status === "COMPLETED" ? optionalApiRequest<Review>(`/bookings/${id}/review`, { signal }) : undefined,
     ]);
     return {
       booking,
@@ -705,6 +738,25 @@ export interface AdminTransactionItem {
 
 export async function getAdminPaymentSummary(signal?: AbortSignal): Promise<AdminPaymentSummary> {
   return apiRequest<AdminPaymentSummary>("/admin/payments/summary", { signal });
+}
+
+export interface BookingStatistics {
+  throughDate: string;
+  counts: { date: string; status: BookingStatus; total: number }[];
+}
+
+export async function getAdminBookingStatistics(signal?: AbortSignal): Promise<BookingStatistics> {
+  if (!DEMO_MODE) return apiRequest<BookingStatistics>("/admin/booking-statistics", { signal });
+  const today = Date.now();
+  const throughDate = vietnamInputTime(today).slice(0, 10);
+  const firstDate = vietnamInputTime(today - 29 * DAY_MS).slice(0, 10);
+  const counts = rentalState().bookings.flatMap((booking) => {
+    const created = rentalTime(booking.createdAt);
+    if (!Number.isFinite(created)) return [];
+    const date = vietnamInputTime(created).slice(0, 10);
+    return date >= firstDate && date <= throughDate ? [{ date, status: booking.status, total: 1 }] : [];
+  });
+  return { throughDate, counts };
 }
 
 export async function getAdminTransactions(

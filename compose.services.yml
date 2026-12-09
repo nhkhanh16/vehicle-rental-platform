@@ -1,0 +1,125 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: app_postgres
+    env_file:
+      - ./backend/.env
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: ./backend
+    container_name: app_backend12
+    env_file:
+      - ./backend/.env
+    environment:
+      DB_HOST: postgres
+      POSTGRES_PORT: 5432
+      JWT_SECRET: ${JWT_SECRET:?Run node scripts/setup-env.mjs to configure JWT_SECRET}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-goride}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+      KYC_STORAGE_DIRECTORY: /var/lib/app/kyc
+      VEHICLE_IMAGE_STORAGE_DIRECTORY: /var/lib/app/vehicles
+      GEOAPIFY_API_KEY: ${GEOAPIFY_API_KEY:-}
+    ports:
+      - "8080:8080"
+    volumes:
+      - kyc_data:/var/lib/app/kyc
+      - vehicle_image_data:/var/lib/app/vehicles
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  rabbitmq:
+    image: rabbitmq:4.1-management
+    hostname: goride-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-goride}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  notification-mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${NOTIFICATION_DB_NAME:-goride_notifications}
+      MYSQL_USER: ${NOTIFICATION_DB_USER:-goride_notifications}
+      MYSQL_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${NOTIFICATION_DB_ROOT_PASSWORD:?Set NOTIFICATION_DB_ROOT_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - notification_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 -u \"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" -e 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: notification-service/Dockerfile
+    environment:
+      NOTIFICATION_DB_HOST: notification-mysql
+      NOTIFICATION_DB_PORT: 3306
+      NOTIFICATION_DB_NAME: ${NOTIFICATION_DB_NAME:-goride_notifications}
+      NOTIFICATION_DB_USER: ${NOTIFICATION_DB_USER:-goride_notifications}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in .env}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-goride}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?Run node scripts/setup-env.mjs to configure JWT_SECRET}
+      NOTIFICATION_MAIL_ENABLED: ${NOTIFICATION_MAIL_ENABLED:-false}
+      NOTIFICATION_SMTP_HOST: ${NOTIFICATION_SMTP_HOST:-smtp.gmail.com}
+      NOTIFICATION_SMTP_PORT: ${NOTIFICATION_SMTP_PORT:-587}
+      NOTIFICATION_SMTP_USER: ${NOTIFICATION_SMTP_USER:-}
+      NOTIFICATION_SMTP_PASSWORD: ${NOTIFICATION_SMTP_PASSWORD:-}
+      NOTIFICATION_SMTP_FROM: ${NOTIFICATION_SMTP_FROM:-${NOTIFICATION_SMTP_USER:-}}
+      NOTIFICATION_SMTP_AUTH: ${NOTIFICATION_SMTP_AUTH:-true}
+      NOTIFICATION_SMTP_STARTTLS: ${NOTIFICATION_SMTP_STARTTLS:-true}
+    ports:
+      - "127.0.0.1:8081:8081"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      notification-mysql:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    container_name: app_frontend
+    environment:
+      NEXT_PUBLIC_API_URL: http://backend:8080/api/v1
+      NOTIFICATION_API_URL: http://notification-service:8081
+      NEXT_PUBLIC_DEMO_MODE: ${NEXT_PUBLIC_DEMO_MODE:-false}
+      NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-}
+      NEXT_PUBLIC_GEOAPIFY_MAP_KEY: ${NEXT_PUBLIC_GEOAPIFY_MAP_KEY:-}
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+      - notification-service
+
+volumes:
+  postgres_data:
+  kyc_data:
+  vehicle_image_data:
+  rabbitmq_data:
+  notification_mysql_data:

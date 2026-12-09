@@ -1,4 +1,5 @@
 const LOCAL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+const LOCAL_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/;
 export const DAY_MS = 86_400_000;
 const VIETNAM_OFFSET_MS = 7 * 3_600_000;
 
@@ -7,6 +8,7 @@ export function rentalTime(value: string): number {
     const timestamp = Date.parse(`${value}:00+07:00`);
     return Number.isFinite(timestamp) && vietnamInputTime(timestamp) === value ? timestamp : NaN;
   }
+  if (LOCAL_TIMESTAMP.test(value)) return Date.parse(`${value}+07:00`);
   return Date.parse(value);
 }
 

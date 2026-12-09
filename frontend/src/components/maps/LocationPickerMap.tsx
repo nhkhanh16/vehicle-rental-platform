@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
-import { ApiError } from "@/services/apiClient";
 import { DEMO_MODE } from "@/services/demoMode";
 import { reverseGeocode } from "@/services/mapService";
 import type { SelectedLocation } from "./LocationPicker";
@@ -103,11 +102,9 @@ export default function LocationPickerMap({
         })
         .catch((error: unknown) => {
           if (!cancelled && requestId === geocodeRequest) {
-            const message = error instanceof ApiError && error.status === 401
-              ? "Bạn cần đăng nhập lại để tự động lấy địa chỉ. Vui lòng đăng nhập rồi chọn lại điểm."
-              : error instanceof Error
-                ? error.message
-                : "Không lấy được địa chỉ tự động; vui lòng nhập địa chỉ bên dưới.";
+            const message = error instanceof Error
+              ? error.message
+              : "Không lấy được địa chỉ tự động; vui lòng nhập địa chỉ bên dưới.";
             geocodeErrorRef.current(message);
           }
         })

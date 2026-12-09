@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { CarFront } from "lucide-react";
 
 const LINK_GROUPS = [
   {
@@ -27,11 +26,8 @@ export default function Footer() {
         <div className="space-y-3">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 rounded-lg text-lg font-bold tracking-tight text-emerald-950 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-700"
+            className="inline-flex rounded-lg text-xl font-bold tracking-tight text-emerald-950 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-700"
           >
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-700 text-white">
-              <CarFront className="h-5 w-5" aria-hidden="true" />
-            </span>
             GoRide
           </Link>
           <p className="max-w-xs text-sm leading-relaxed text-slate-600">

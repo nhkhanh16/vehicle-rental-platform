@@ -3,11 +3,13 @@ package com.nhkhanh.backend.service;
 import com.nhkhanh.backend.dto.BookingPrice;
 import com.nhkhanh.backend.dto.BookingRequest;
 import com.nhkhanh.backend.dto.BookingResponse;
+import com.nhkhanh.backend.dto.BookingStatisticsResponse;
 import com.nhkhanh.backend.entity.AvailabilityBlockReason;
 import com.nhkhanh.backend.entity.Booking;
 import com.nhkhanh.backend.entity.BookingStatus;
 import com.nhkhanh.backend.entity.DeliveryType;
 import com.nhkhanh.backend.entity.PaymentTransaction;
+import com.nhkhanh.backend.entity.Promotion;
 import com.nhkhanh.backend.entity.User;
 import com.nhkhanh.backend.entity.Vehicle;
 import com.nhkhanh.backend.entity.VehicleAvailabilityBlock;
@@ -27,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
@@ -58,7 +61,17 @@ public class BookingService {
     private final com.nhkhanh.backend.repository.BookingStatusLogRepository statusLogs;
     private final KycService kyc;
     private final GeoapifyService geoapify;
+    private final PromotionService promotions;
 
+    @Transactional(readOnly = true)
+    public BookingStatisticsResponse getStatistics() {
+        LocalDate today = now().toLocalDate();
+        var counts = bookings.countByDayAndStatus(today.minusDays(29).atStartOfDay(), today.plusDays(1).atStartOfDay())
+                .stream().map(row -> new BookingStatisticsResponse.DailyCount(
+                        LocalDate.parse(row.getDay()), BookingStatus.valueOf(row.getStatus()), row.getTotal()))
+                .toList();
+        return new BookingStatisticsResponse(today, counts);
+    }
 
     @Transactional(readOnly = true)
     public boolean isAvailable(Long vehicleId, LocalDateTime pickupTime, LocalDateTime returnTime) {
@@ -75,11 +88,14 @@ public class BookingService {
         Vehicle vehicle = findActiveVehicle(request.vehicleId());
         BigDecimal deliveryFee = calculateDeliveryFee(vehicle, request);
         requireAvailable(vehicle.getId(), period, now);
-        return calculatePrice(vehicle, period, deliveryFee);
+        return calculatePrice(vehicle, period, deliveryFee, promotions.findByCode(request.promoCode(), false));
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public BookingResponse create(User renter, BookingRequest request) {
+        if (renter.getPhone() == null || !renter.getPhone().matches("0[0-9]{9}")) {
+            throw new BookingConflictException("Vui lòng cập nhật số điện thoại trong Hồ sơ trước khi đặt xe.");
+        }
         // Every reservation for this vehicle checks availability after acquiring the same row lock.
         vehicles.lockForBooking(request.vehicleId())
                 .orElseThrow(() -> vehicleNotFound(request.vehicleId()));
@@ -92,7 +108,8 @@ public class BookingService {
         BigDecimal deliveryFee = calculateDeliveryFee(vehicle, request);
         kyc.requireApprovedDocuments(renter.getId());
         requireAvailable(vehicle.getId(), period, now);
-        BookingPrice price = calculatePrice(vehicle, period, deliveryFee);
+        Promotion promotion = promotions.findByCode(request.promoCode(), true);
+        BookingPrice price = calculatePrice(vehicle, period, deliveryFee, promotion);
         DeliveryType deliveryType = request.deliveryType() == null
                 ? DeliveryType.SELF_PICKUP : request.deliveryType();
 
@@ -110,6 +127,8 @@ public class BookingService {
                 .rentalSubtotal(price.rentalSubtotal())
                 .weekendSurcharge(price.weekendSurcharge())
                 .deliveryFee(price.deliveryFee())
+                .promotion(promotion)
+                .discountAmount(price.discountAmount())
                 .platformFee(price.platformFee())
                 .totalAmount(price.totalAmount())
                 .onlineHoldAmount(price.onlineHoldAmount())
@@ -323,7 +342,7 @@ public class BookingService {
         return new RentalPeriod(pickup, end);
     }
 
-    private BookingPrice calculatePrice(Vehicle vehicle, RentalPeriod period, BigDecimal deliveryFee) {
+    private BookingPrice calculatePrice(Vehicle vehicle, RentalPeriod period, BigDecimal deliveryFee, Promotion promotion) {
         VehiclePricingRule rule = vehicle.getPricingRule();
         if (rule == null) throw new BookingConflictException("The vehicle does not have a pricing rule");
 
@@ -332,11 +351,12 @@ public class BookingService {
         BigDecimal rentalSubtotal = dailyPrice.multiply(BigDecimal.valueOf(days));
         BigDecimal weekendSurcharge = amount(dailyPrice.multiply(BigDecimal.valueOf(period.weekendDays(days)))
                 .multiply(rule.getWeekendSurchargePct()).movePointLeft(2));
-        BigDecimal total = amount(rentalSubtotal.add(weekendSurcharge).add(deliveryFee));
+        BigDecimal discount = promotions.discountFor(promotion, rentalSubtotal);
+        BigDecimal total = amount(rentalSubtotal.add(weekendSurcharge).add(deliveryFee).subtract(discount));
         if (total.precision() > 15) throw new IllegalArgumentException("Rental total exceeds the supported amount");
 
         BigDecimal deposit = amount(total.multiply(rule.getReservationDepositPct()).movePointLeft(2));
-        return new BookingPrice(days, rentalSubtotal, weekendSurcharge, deliveryFee, ZERO_AMOUNT,
+        return new BookingPrice(days, rentalSubtotal, weekendSurcharge, deliveryFee, discount,
                 ZERO_AMOUNT, total, deposit, total.subtract(deposit));
     }
 

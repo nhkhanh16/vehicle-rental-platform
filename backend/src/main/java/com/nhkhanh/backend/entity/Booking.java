@@ -29,6 +29,10 @@ public class Booking {
     @JoinColumn(name = "vehicle_id", nullable = false)
     private Vehicle vehicle;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "promotion_id")
+    private Promotion promotion;
+
     @Column(name = "pickup_time", nullable = false)
     private LocalDateTime pickupTime;
 
@@ -89,7 +93,8 @@ public class Booking {
     public Booking(String bookingCode, User renter, Vehicle vehicle, LocalDateTime pickupTime,
                    LocalDateTime returnTime, BigDecimal rentalSubtotal, BigDecimal weekendSurcharge,
                    DeliveryType deliveryType, String deliveryAddress, Double deliveryLat, Double deliveryLng,
-                   BigDecimal deliveryFee, BigDecimal platformFee, BigDecimal totalAmount,
+                   BigDecimal deliveryFee, BigDecimal discountAmount, Promotion promotion,
+                   BigDecimal platformFee, BigDecimal totalAmount,
                    BigDecimal onlineHoldAmount, BigDecimal directPayAmount, LocalDateTime createdAt) {
         this.bookingCode = bookingCode;
         this.renter = renter;
@@ -103,7 +108,8 @@ public class Booking {
         this.rentalSubtotal = rentalSubtotal;
         this.weekendSurcharge = weekendSurcharge;
         this.deliveryFee = deliveryFee == null ? BigDecimal.ZERO.setScale(2) : deliveryFee;
-        this.discountAmount = BigDecimal.ZERO.setScale(2);
+        this.discountAmount = discountAmount == null ? BigDecimal.ZERO.setScale(2) : discountAmount;
+        this.promotion = promotion;
         this.platformFee = platformFee;
         this.totalAmount = totalAmount;
         this.onlineHoldAmount = onlineHoldAmount;

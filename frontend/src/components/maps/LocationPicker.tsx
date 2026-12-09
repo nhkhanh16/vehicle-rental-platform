@@ -2,7 +2,6 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
-import { ApiError } from "@/services/apiClient";
 import { DEMO_MODE } from "@/services/demoMode";
 import { searchAddresses, type AddressSuggestion } from "@/services/mapService";
 
@@ -22,16 +21,22 @@ export default function LocationPicker({
   city,
   value,
   onChange,
+  initialAddress = "",
+  onClearSelection,
 }: {
   label: string;
   city: string;
   value: SelectedLocation | null;
   onChange: (value: SelectedLocation) => void;
+  initialAddress?: string;
+  onClearSelection?: () => void;
 }) {
   const [geocoding, setGeocoding] = useState(false);
   const [geocodeError, setGeocodeError] = useState("");
-  const [addressInput, setAddressInput] = useState(value?.address ?? "");
-  const addressInputRef = useRef(value?.address ?? "");
+  const [addressInput, setAddressInput] = useState(value?.address ?? initialAddress);
+  const addressInputRef = useRef(value?.address ?? initialAddress);
+  const keepSearchDraft = useRef(false);
+  const pinNeedsAddress = useRef(false);
   const [searchText, setSearchText] = useState("");
   const [suggestions, setSuggestions] = useState<AddressSuggestion[]>([]);
   const [searching, setSearching] = useState(false);
@@ -39,7 +44,11 @@ export default function LocationPicker({
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
 
   useEffect(() => {
-    const nextAddress = value?.address ?? "";
+    if (!value && keepSearchDraft.current) {
+      keepSearchDraft.current = false;
+      return;
+    }
+    const nextAddress = value?.address ?? initialAddress;
     if (nextAddress === addressInputRef.current) return;
     addressInputRef.current = nextAddress;
     setAddressInput(nextAddress);
@@ -47,7 +56,7 @@ export default function LocationPicker({
     setSuggestions([]);
     setSearchError("");
     setSuggestionsOpen(false);
-  }, [value?.address, value?.lat, value?.lng]);
+  }, [value, initialAddress]);
 
   useEffect(() => {
     const query = searchText.trim();
@@ -76,11 +85,7 @@ export default function LocationPicker({
         })
         .catch((error: unknown) => {
           if (controller.signal.aborted) return;
-          const message = error instanceof ApiError && error.status === 401
-            ? "Bạn cần đăng nhập để tìm gợi ý địa chỉ."
-            : error instanceof Error
-              ? error.message
-              : "Không tìm được gợi ý địa chỉ.";
+          const message = error instanceof Error ? error.message : "Không tìm được gợi ý địa chỉ.";
           setSearchError(message);
           setSuggestions([]);
         })
@@ -96,6 +101,7 @@ export default function LocationPicker({
   }, [searchText, suggestionsOpen]);
 
   function chooseSuggestion(suggestion: AddressSuggestion) {
+    pinNeedsAddress.current = false;
     addressInputRef.current = suggestion.address;
     setAddressInput(suggestion.address);
     setSearchText("");
@@ -114,6 +120,7 @@ export default function LocationPicker({
         city={city}
         value={value}
         onSelect={(location) => {
+          pinNeedsAddress.current = !location.address;
           setGeocodeError("");
           onChange(location);
         }}
@@ -136,7 +143,10 @@ export default function LocationPicker({
           Địa chỉ
           <input
             value={addressInput}
-            onFocus={() => setSuggestionsOpen(true)}
+            onFocus={() => {
+              if (!value) setSearchText(addressInput);
+              setSuggestionsOpen(true);
+            }}
             onChange={(event) => {
               const nextAddress = event.target.value;
               addressInputRef.current = nextAddress;
@@ -145,7 +155,12 @@ export default function LocationPicker({
               setSuggestionsOpen(true);
               setSearchError("");
               setGeocodeError("");
-              if (value) onChange({ ...value, address: nextAddress });
+              if (value && onClearSelection && !pinNeedsAddress.current && nextAddress !== value.address) {
+                keepSearchDraft.current = true;
+                onClearSelection();
+              } else if (value) {
+                onChange({ ...value, address: nextAddress });
+              }
             }}
             className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             maxLength={300}

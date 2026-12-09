@@ -12,6 +12,7 @@ export interface User {
   phone: string | null;
   fullName: string;
   avatarUrl?: string | null;
+  deliveryAddress?: string | null;
   authProvider: AuthProvider;
   role: UserRole;
   roles?: UserRole[];

@@ -8,7 +8,7 @@ import {
 } from "@/types/rental";
 import { apiRequest, ApiError } from "./apiClient";
 import { DEMO_MODE } from "./demoMode";
-import { currentDemoUser, loginDemoUser, logoutDemoUser, registerDemoUser } from "./demoAccounts";
+import { currentDemoUser, loginDemoUser, logoutDemoUser, registerDemoUser, updateDemoProfile } from "./demoAccounts";
 import { loadFromStorage, saveToStorage, withMockStorageLock } from "./storage";
 import { vietnamInputTime } from "@/utils/rentalTime";
 import { readMockImage } from "@/utils/mockImage";
@@ -23,6 +23,39 @@ export async function getCurrentUser(signal?: AbortSignal): Promise<User | null>
     if (error instanceof ApiError && error.status === 401) return null;
     throw error;
   }
+}
+
+export interface ProfileInput {
+  fullName: string;
+  email: string;
+  phone: string;
+  deliveryAddress: string;
+  removeAvatar: boolean;
+  avatar?: File;
+}
+
+export async function updateProfile(input: ProfileInput): Promise<User> {
+  const { avatar, removeAvatar } = input;
+  const profile = {
+    fullName: input.fullName.trim(),
+    email: input.email.trim() || null,
+    phone: input.phone.trim() || null,
+    deliveryAddress: input.deliveryAddress.trim() || null,
+  };
+  if (!profile.fullName || (profile.phone && !/^0\d{9}$/.test(profile.phone))) {
+    throw new Error("Kiểm tra họ tên và số điện thoại trước khi lưu hồ sơ.");
+  }
+  if (avatar && (!["image/jpeg", "image/png"].includes(avatar.type) || avatar.size > 8 * 1024 * 1024)) {
+    throw new Error("Chọn ảnh JPG hoặc PNG có dung lượng tối đa 8 MB.");
+  }
+  if (DEMO_MODE) {
+    const avatarUrl = avatar ? await readMockImage(avatar) : removeAvatar ? null : currentDemoUser()?.avatarUrl;
+    return updateDemoProfile({ ...profile, avatarUrl });
+  }
+  const body = new FormData();
+  body.set("profile", new Blob([JSON.stringify({ ...profile, removeAvatar })], { type: "application/json" }));
+  if (avatar) body.set("avatar", avatar);
+  return apiRequest<User>("/users/me/profile", { method: "PUT", body });
 }
 
 export async function loginUser(phone: string, password: string): Promise<User> {

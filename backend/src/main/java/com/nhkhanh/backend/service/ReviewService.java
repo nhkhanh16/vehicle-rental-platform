@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -60,15 +61,14 @@ public class ReviewService {
     }
 
     @Transactional(readOnly = true)
-    public ReviewResponse findForBooking(Long bookingId, User viewer) {
+    public Optional<ReviewResponse> findForBooking(Long bookingId, User viewer) {
         Booking booking = bookings.findById(bookingId).orElseThrow(() -> bookingNotFound(bookingId));
         if (!booking.getRenter().getId().equals(viewer.getId())
                 && !booking.getVehicle().getHost().getId().equals(viewer.getId())) {
             throw bookingNotFound(bookingId);
         }
         return reviews.findFirstByBookingIdAndPublishedTrue(bookingId)
-                .map(ReviewResponse::fromEntity)
-                .orElseThrow(() -> new ResourceNotFoundException("Review not found for booking: " + bookingId));
+                .map(ReviewResponse::fromEntity);
     }
 
     private ResourceNotFoundException bookingNotFound(Long id) {

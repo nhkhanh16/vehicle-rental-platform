@@ -18,6 +18,7 @@ public record BookingResponse(
         DeliveryType deliveryType,
         BookingStatus status,
         BookingPrice price,
+        String promotionCode,
         LocalDateTime holdExpiresAt,
         boolean holdActive,
         LocalDateTime createdAt,
@@ -40,8 +41,8 @@ public record BookingResponse(
                 booking.getTotalAmount(), booking.getOnlineHoldAmount(), booking.getDirectPayAmount()
         );
         LocalDateTime expiresAt = hold == null ? null : hold.getExpiresAt();
-        boolean active = booking.getStatus() == BookingStatus.PENDING_PAYMENT && hold != null
-                && (expiresAt == null || expiresAt.isAfter(now));
+        boolean active = booking.getStatus() == BookingStatus.PENDING_PAYMENT
+                && expiresAt != null && expiresAt.isAfter(now);
         boolean canSeePickupDetails = switch (booking.getStatus()) {
             case CONFIRMED, IN_PROGRESS, COMPLETED -> true;
             default -> false;
@@ -51,7 +52,8 @@ public record BookingResponse(
                 booking.getId(), booking.getBookingCode(), booking.getRenter().getId(),
                 booking.getVehicle().getId(), model.getBrandName() + " " + model.getModelName(),
                 booking.getPickupTime(), booking.getReturnTime(), booking.getDeliveryType(),
-                booking.getStatus(), price, expiresAt, active, booking.getCreatedAt(),
+                booking.getStatus(), price, booking.getPromotion() == null ? null : booking.getPromotion().getCode(),
+                expiresAt, active, booking.getCreatedAt(),
                 booking.getRenter().getFullName(), vehicle.getHost().getId(), vehicle.getHost().getFullName(),
                 canSeePickupDetails ? vehicle.getLicensePlate() : null,
                 canSeePickupDetails ? vehicle.getAddressText() : null,

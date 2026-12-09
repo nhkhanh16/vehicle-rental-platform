@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, BookOpen, CarFront, LogOut, MapPin, Search, User } from "lucide-react";
+import { Bell, BookOpen, LogOut, MapPin, Search, User } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { useToast } from "@/components/providers/ToastProvider";
@@ -21,6 +21,7 @@ export default function Navbar() {
   const { user, logout } = useAuth();
   const { showToast } = useToast();
   const hydrated = useBrowserStorage();
+  const navUser = hydrated ? user : null;
   const [notificationState, setNotificationState] = useState<
     | { userId: number; unreadCount: number }
     | { userId: number; error: true }
@@ -61,13 +62,13 @@ export default function Navbar() {
   }
 
   const accountLinks = [];
-  if (user?.role === "RENTER" || user?.role === "HOST") {
+  if (navUser?.role === "RENTER" || navUser?.role === "HOST") {
     accountLinks.push({ href: "/bookings", label: "Chuyến đi" });
   }
-  if (user?.role === "HOST") {
+  if (navUser?.role === "HOST") {
     accountLinks.push({ href: "/host/vehicles", label: "Chủ xe" }, { href: "/host/earnings", label: "Doanh thu" });
   }
-  if (user?.role === "ADMIN" || user?.role === "STAFF") {
+  if (navUser?.role === "ADMIN" || navUser?.role === "STAFF") {
     accountLinks.push({ href: "/admin", label: "Quản trị" });
   }
   const links = [...PUBLIC_LINKS, ...accountLinks];
@@ -77,11 +78,8 @@ export default function Navbar() {
       <div className="mx-auto grid max-w-6xl grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-4 py-3 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:gap-x-4">
         <Link
           href="/"
-          className="flex w-fit items-center gap-2 rounded-lg text-lg font-bold tracking-tight text-emerald-950 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-700"
+          className="inline-flex min-h-9 w-fit items-center rounded-lg text-xl font-bold tracking-tight text-emerald-950 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-700"
         >
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-700 text-white shadow-sm shadow-emerald-900/20">
-            <CarFront className="h-5 w-5" aria-hidden="true" />
-          </span>
           GoRide
         </Link>
 
@@ -108,7 +106,7 @@ export default function Navbar() {
         </nav>
 
         <div className="col-start-2 row-start-1 flex items-center justify-end gap-2 lg:col-start-3">
-          {user && <Link
+          {navUser && <Link
             href="/notifications"
             aria-label={notificationError ? "Không thể tải thông báo" :
               unreadCount ? `Thông báo (${unreadCount} chưa đọc)` : "Thông báo"}
@@ -121,7 +119,7 @@ export default function Navbar() {
             )}
           </Link>}
 
-          {user ? (
+          {navUser ? (
             <div className="flex items-center gap-1.5">
               <Link
                 href="/profile"
@@ -130,7 +128,7 @@ export default function Navbar() {
               >
                 <User className="h-4 w-4 text-emerald-700" aria-hidden="true" />
                 <span className="hidden max-w-[110px] truncate sm:inline lg:hidden xl:inline">
-                  {user.fullName}
+                  {navUser.fullName}
                 </span>
               </Link>
               <button

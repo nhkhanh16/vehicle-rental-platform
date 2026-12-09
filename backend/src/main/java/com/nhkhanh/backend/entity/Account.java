@@ -55,6 +55,10 @@ public class Account {
         this.passwordHash = passwordHash;
     }
 
+    public void changePhone(String phone) {
+        this.phone = phone;
+    }
+
     public void changeStatus(UserStatus status) {
         this.status = status;
     }

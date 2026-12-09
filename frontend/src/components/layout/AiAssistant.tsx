@@ -222,7 +222,7 @@ export default function AiAssistant() {
         onClick={(event) => {
           if (event.target === event.currentTarget) closeDialog();
         }}
-        className="fixed inset-0 m-auto hidden max-h-[min(86dvh,42rem)] w-[calc(100%_-_1.5rem)] max-w-lg flex-col overflow-hidden rounded-2xl border border-emerald-100 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/55 open:flex"
+        className="fixed inset-y-0 right-0 left-auto m-0 hidden h-dvh max-h-none w-full max-w-md flex-col overflow-hidden border-0 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/35 open:flex motion-safe:transition-transform motion-safe:duration-200 motion-safe:starting:translate-x-full sm:border-l sm:border-emerald-100"
       >
         <header className="flex shrink-0 items-center gap-3 border-b border-emerald-100 bg-emerald-50/90 px-4 py-3.5 sm:px-5">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-700 text-white shadow-sm">
@@ -257,14 +257,14 @@ export default function AiAssistant() {
           </button>
         </header>
 
-        <div className="flex-1 space-y-3 overflow-y-auto bg-slate-50/60 p-4 sm:p-5">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-slate-50/60 p-4 sm:p-5">
           {messages.map((msg) => (
             <div
               key={msg.id}
               className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
             >
               <div
-                className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-xs ${
+                className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed wrap-anywhere shadow-xs ${
                   msg.role === "user"
                     ? "rounded-br-sm bg-emerald-800 text-white"
                     : "rounded-bl-sm border border-emerald-100 bg-white text-slate-800"
@@ -337,7 +337,7 @@ export default function AiAssistant() {
             event.preventDefault();
             void submitPrompt(input);
           }}
-          className="shrink-0 border-t border-slate-200 bg-white p-3 sm:px-4"
+          className="shrink-0 border-t border-slate-200 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4"
         >
           <div className="flex items-end gap-2">
             <textarea

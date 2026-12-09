@@ -15,6 +15,25 @@ import java.util.List;
 import java.util.Optional;
 
 public interface BookingRepository extends JpaRepository<Booking, Long> {
+    interface DailyBookingCount {
+        String getDay();
+        String getStatus();
+        long getTotal();
+    }
+
+    @Query(value = """
+            select cast(cast(created_at as date) as varchar) as day, status, count(*) as total
+            from bookings
+            where created_at >= :from and created_at < :until
+            group by cast(created_at as date), status
+            """, nativeQuery = true)
+    List<DailyBookingCount> countByDayAndStatus(@Param("from") LocalDateTime from, @Param("until") LocalDateTime until);
+
+    interface PromotionUsage {
+        Long getPromotionId();
+        long getUsedCount();
+    }
+
     interface UnrequestedPayouts {
         BigDecimal getAmount();
         long getBookingCount();
@@ -40,6 +59,22 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
 
     @Query("select coalesce(sum(b.onlineHoldAmount), 0) from Booking b where b.status in :statuses")
     BigDecimal sumOnlineHoldByStatusIn(@Param("statuses") Collection<BookingStatus> statuses);
+
+    @Query("""
+            select b.promotion.id as promotionId, count(b) as usedCount
+            from Booking b
+            where b.promotion.id in :promotionIds
+              and b.status <> com.nhkhanh.backend.entity.BookingStatus.CANCELLED
+              and (b.status <> com.nhkhanh.backend.entity.BookingStatus.PENDING_PAYMENT
+                   or exists (
+                       select h.id from VehicleAvailabilityBlock h
+                       where h.booking = b
+                         and h.blockReason = com.nhkhanh.backend.entity.AvailabilityBlockReason.BOOKING_HOLD
+                         and h.expiresAt > :now
+                   ))
+            group by b.promotion.id
+            """)
+    List<PromotionUsage> countPromotionUses(Collection<Long> promotionIds, LocalDateTime now);
 
     @Query(value = """
             select coalesce(sum(eligible.amount), 0) as amount, count(*) as "bookingCount"

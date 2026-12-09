@@ -1,5 +1,6 @@
 package com.nhkhanh.backend;
 
+import com.nhkhanh.backend.dto.AddressSuggestionResponse;
 import com.nhkhanh.backend.entity.Account;
 import com.nhkhanh.backend.entity.BodyType;
 import com.nhkhanh.backend.entity.CarModel;
@@ -17,6 +18,10 @@ import com.nhkhanh.backend.repository.RoleRepository;
 import com.nhkhanh.backend.repository.UserRepository;
 import com.nhkhanh.backend.repository.VehicleRepository;
 import com.nhkhanh.backend.security.JwtService;
+import com.nhkhanh.backend.service.GeoapifyService;
+import com.nhkhanh.backend.service.PaymentService;
+import com.lowagie.text.pdf.PdfReader;
+import com.lowagie.text.pdf.parser.PdfTextExtractor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,8 +29,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -34,6 +42,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.DayOfWeek;
@@ -48,10 +59,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import javax.imageio.ImageIO;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -59,7 +73,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "app.payment.simulation-enabled=true")
+@SpringBootTest(properties = {
+        "app.payment.simulation-enabled=true", "app.notifications.relay-enabled=false",
+        "app.payment.vnpay.tmn-code=TEST", "app.payment.vnpay.hash-secret=local-test-secret"
+})
 @AutoConfigureMockMvc
 class BookingApiTests {
     private static final String BOOKINGS = "/api/v1/bookings";
@@ -75,8 +92,11 @@ class BookingApiTests {
     @Autowired private VehicleRepository vehicles;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private PaymentService payments;
+    @MockitoBean private GeoapifyService geoapify;
 
     private final List<Long> createdAccountIds = new ArrayList<>();
+    private final List<String> createdPromotionCodes = new ArrayList<>();
     private CarModel model;
     private Vehicle vehicle;
     private String hostToken;
@@ -134,6 +154,10 @@ class BookingApiTests {
     @AfterEach
     void removeFixtures() {
         if (vehicle != null) {
+            jdbc.update("""
+                    delete from outbox_events where aggregate_type = 'BOOKING'
+                    and aggregate_id in (select id from bookings where vehicle_id = ?)
+                    """, vehicle.getId());
             jdbc.update("delete from payment_transactions where booking_id in (select id from bookings where vehicle_id = ?)",
                     vehicle.getId());
             jdbc.update("delete from rental_contracts where booking_id in (select id from bookings where vehicle_id = ?)",
@@ -142,7 +166,156 @@ class BookingApiTests {
             jdbc.update("delete from vehicles where id = ?", vehicle.getId());
         }
         if (model != null) models.deleteById(model.getId());
+        createdPromotionCodes.forEach(code -> jdbc.update("delete from promotions where code = ?", code));
         createdAccountIds.forEach(id -> jdbc.update("delete from accounts where id = ?", id));
+    }
+
+    @Test
+    void savesPrivateProfileAndRequiresPhoneToCreateBooking() throws Exception {
+        User renter = createUser(UserRole.RENTER, null);
+        String token = jwt.generateToken(renter.getId());
+        byte[] order = bookingPayload(pickup, returnTime, "SELF_PICKUP");
+        mvc.perform(post(BOOKINGS + "/quote").contentType(MediaType.APPLICATION_JSON).content(order))
+                .andExpect(status().isOk());
+        mvc.perform(createRequest(token, order)).andExpect(status().isConflict());
+        assertThat(holdCount()).isZero();
+
+        String endpoint = "/api/v1/users/me/profile";
+        String address = "18 Nguyễn Trãi, Quận 1, TP. Hồ Chí Minh";
+        var duplicate = new MockMultipartFile("profile", "profile.json", "application/json",
+                jsonMapper.writeValueAsBytes(Map.of("fullName", "Khách thử", "phone", hostPhone)));
+        mvc.perform(multipart(HttpMethod.PUT, endpoint).file(duplicate)).andExpect(status().isUnauthorized());
+        mvc.perform(multipart(HttpMethod.PUT, endpoint).file(duplicate).header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isConflict());
+
+        String phone = testPhone();
+        var profile = new MockMultipartFile("profile", "profile.json", "application/json",
+                jsonMapper.writeValueAsBytes(Map.of("fullName", "Khách thử", "phone", phone, "deliveryAddress", address,
+                        "email", "contact@example.test")));
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB), "png", bytes);
+        var avatar = new MockMultipartFile("avatar", "avatar.png", "image/png", bytes.toByteArray());
+        var saved = mvc.perform(multipart(HttpMethod.PUT, endpoint).file(profile).file(avatar)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.fullName").value("Khách thử"))
+                .andExpect(jsonPath("$.phone").value(phone)).andExpect(jsonPath("$.deliveryAddress").value(address))
+                .andExpect(jsonPath("$.email").value("contact@example.test")).andReturn().getResponse();
+        String avatarPath = jsonMapper.readTree(saved.getContentAsByteArray()).path("avatarUrl").asText();
+        mvc.perform(get(avatarPath).header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isOk()).andExpect(content().contentType(MediaType.IMAGE_PNG));
+        mvc.perform(get(avatarPath).header(HttpHeaders.AUTHORIZATION, bearer(firstRenterToken)))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.deliveryAddress").value(address))
+                .andExpect(jsonPath("$.phone").value(phone));
+        mvc.perform(createRequest(token, order)).andExpect(status().isCreated());
+
+        var removeAvatar = new MockMultipartFile("profile", "profile.json", "application/json",
+                jsonMapper.writeValueAsBytes(Map.of("fullName", "Khách thử", "phone", phone, "removeAvatar", true)));
+        mvc.perform(multipart(HttpMethod.PUT, endpoint).file(removeAvatar)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isOk());
+        mvc.perform(get(avatarPath).header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void appliesPromotionAndReleasesCancelledOrExpiredReservations() throws Exception {
+        String admin = jwt.generateToken(createUser(UserRole.ADMIN).getId());
+        String endpoint = "/api/v1/admin/promotions";
+        String code = "TEST-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
+        createdPromotionCodes.add(code);
+        var configuration = Map.of("code", code, "discountType", "PERCENT", "discountValue", 15,
+                "maxDiscountAmount", 100000, "minOrderValue", 1000000,
+                "validTo", pickup.toString(), "usageLimit", 1);
+        postJson(endpoint, hostToken, configuration).andExpect(status().isForbidden());
+        var created = postJson(endpoint, admin, configuration).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.usedCount").value(0)).andReturn().getResponse();
+        long promotionId = jsonMapper.readTree(created.getContentAsByteArray()).path("id").asLong();
+        postJson(endpoint, admin, configuration).andExpect(status().isConflict());
+
+        byte[] discounted = jsonMapper.writeValueAsBytes(Map.of("vehicleId", vehicle.getId(),
+                "pickupTime", pickup, "returnTime", returnTime, "promoCode", " " + code.toLowerCase(java.util.Locale.ROOT) + " "));
+        for (int count = 0; count < 2; count++) {
+            mvc.perform(post(BOOKINGS + "/quote").contentType(MediaType.APPLICATION_JSON).content(discounted))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.discountAmount").value(100000))
+                    .andExpect(jsonPath("$.totalAmount").value(1440000))
+                    .andExpect(jsonPath("$.onlineHoldAmount").value(432000));
+        }
+
+        byte[] later = jsonMapper.writeValueAsBytes(Map.of("vehicleId", vehicle.getId(),
+                "pickupTime", pickup.plusWeeks(1), "returnTime", returnTime.plusWeeks(1), "promoCode", code));
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> requestStatus(firstRenterToken, discounted));
+            var second = executor.submit(() -> requestStatus(secondRenterToken, later));
+            assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(201, 409);
+        }
+        long bookingId = jdbc.queryForObject("select id from bookings where promotion_id = ?", Long.class, promotionId);
+        mvc.perform(get(endpoint).header(HttpHeaders.AUTHORIZATION, bearer(admin)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[?(@.code == '" + code + "' && @.usedCount == 1)]").isNotEmpty());
+        jdbc.update("update vehicle_availability_blocks set expires_at = ? where booking_id = ?",
+                Timestamp.valueOf(pickup.minusWeeks(4)), bookingId);
+
+        var reused = mvc.perform(createRequest(firstRenterToken, discounted)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.promotionCode").value(code))
+                .andExpect(jsonPath("$.price.directPayAmount").value(1008000)).andReturn().getResponse();
+        long reserved = jsonMapper.readTree(reused.getContentAsByteArray()).path("id").asLong();
+        cancel(reserved, firstRenterToken).andExpect(status().isOk());
+        mvc.perform(patch(endpoint + "/" + promotionId + "/status").header(HttpHeaders.AUTHORIZATION, bearer(admin))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"isActive\":false}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.isActive").value(false))
+                .andExpect(jsonPath("$.usedCount").value(0));
+        mvc.perform(createRequest(secondRenterToken, later)).andExpect(status().isConflict());
+    }
+
+    @Test
+    void guestCanChooseDeliveryLocationAndQuoteButCannotCreateBooking() throws Exception {
+        String address = "18 Nguyễn Trãi, TP. Hồ Chí Minh";
+        double lat = 10.77;
+        double lng = 106.69;
+        when(geoapify.autocomplete("Nguyễn Trãi")).thenReturn(List.of(new AddressSuggestionResponse(address, lat, lng)));
+        when(geoapify.reverseGeocode(lat, lng)).thenReturn(address);
+        when(geoapify.drivingDistanceKm(vehicle.getLat(), vehicle.getLng(), lat, lng)).thenReturn(5.0);
+        jdbc.update("update vehicle_pricing_rules set delivery_fee_per_km = 12000, max_delivery_km = 12 where vehicle_id = ?",
+                vehicle.getId());
+
+        mvc.perform(post("/api/v1/maps/autocomplete").contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsBytes(Map.of("text", "Nguyễn Trãi"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].address").value(address));
+        mvc.perform(post("/api/v1/maps/reverse-geocode").contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsBytes(Map.of("lat", lat, "lng", lng))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.address").value(address));
+        byte[] request = jsonMapper.writeValueAsBytes(Map.of("vehicleId", vehicle.getId(), "pickupTime", pickup.toString(),
+                "returnTime", returnTime.toString(), "deliveryType", "DELIVERY",
+                "deliveryAddress", address, "deliveryLat", lat, "deliveryLng", lng));
+        mvc.perform(post(BOOKINGS + "/quote").contentType(MediaType.APPLICATION_JSON).content(request))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.deliveryFee").value(60000));
+        mvc.perform(post(BOOKINGS).contentType(MediaType.APPLICATION_JSON).content(request))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void summarizesRecentBookingsForInternalRoles() throws Exception {
+        String staff = jwt.generateToken(createUser(UserRole.STAFF).getId());
+        String endpoint = "/api/v1/admin/booking-statistics";
+        mvc.perform(get(endpoint)).andExpect(status().isUnauthorized());
+        mvc.perform(get(endpoint).header(HttpHeaders.AUTHORIZATION, bearer(firstRenterToken)))
+                .andExpect(status().isForbidden());
+
+        long bookingId = createBooking();
+        var day = pickup.toLocalDate().minusDays(20);
+        jdbc.update("update bookings set created_at = ? where id = ?", Timestamp.valueOf(day.atTime(9, 0)), bookingId);
+        mvc.perform(get(endpoint).header(HttpHeaders.AUTHORIZATION, bearer(staff)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.throughDate").isString())
+                .andExpect(jsonPath("$.counts[?(@.date == '" + day + "' && @.status == 'PENDING_PAYMENT')]").isNotEmpty());
+
+        var outsideWindow = day.minusDays(30);
+        jdbc.update("update bookings set created_at = ? where id = ?", Timestamp.valueOf(outsideWindow.atTime(9, 0)), bookingId);
+        mvc.perform(get(endpoint).header(HttpHeaders.AUTHORIZATION, bearer(staff)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.counts[?(@.date == '" + outsideWindow + "')]").isEmpty());
     }
 
     @Test
@@ -282,6 +455,7 @@ class BookingApiTests {
                 Integer.class, bookingId)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select status from payment_transactions where id = ?", String.class, paymentId))
                 .isEqualTo("COMPLETED");
+        assertThat(confirmedNotificationCount(bookingId)).isEqualTo(2);
         assertThat(jdbc.queryForObject("""
                 select count(*) from booking_status_logs
                 where booking_id = ? and from_status = 'PENDING_PAYMENT' and to_status = 'CONFIRMED' and changed_by = ?
@@ -291,6 +465,30 @@ class BookingApiTests {
                 where booking_id = ? and block_reason = 'BOOKING_CONFIRMED' and expires_at is null
                 """, Integer.class, bookingId)).isEqualTo(1);
         assertThat(holdCount()).isZero();
+    }
+
+    @Test
+    void rollsBackDepositAndItsNotificationsTogether() throws Exception {
+        User admin = createUser(UserRole.ADMIN);
+        long bookingId = createBooking();
+        long paymentId = createMockPayment(bookingId);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
+            payments.confirmMock(paymentId, admin);
+            assertThat(confirmedNotificationCount(bookingId)).isEqualTo(2);
+            transaction.setRollbackOnly();
+        });
+
+        assertThat(jdbc.queryForObject("select status from bookings where id = ?", String.class, bookingId))
+                .isEqualTo("PENDING_PAYMENT");
+        assertThat(confirmedNotificationCount(bookingId)).isZero();
+    }
+
+    private int confirmedNotificationCount(long bookingId) {
+        return jdbc.queryForObject("""
+                select count(*) from outbox_events where aggregate_type = 'BOOKING' and aggregate_id = ?
+                and event_type = 'BOOKING_CONFIRMED' and status = 'PENDING'
+                """, Integer.class, bookingId);
     }
 
     @Test
@@ -305,6 +503,13 @@ class BookingApiTests {
                 .andExpect(status().isCreated());
         createPayment(bookingId, firstRenterToken).andExpect(status().isConflict());
         confirmPayment(paymentId, adminToken).andExpect(status().isConflict());
+        mvc.perform(get(BOOKINGS + "/" + bookingId).header(HttpHeaders.AUTHORIZATION, bearer(firstRenterToken)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.holdActive").value(false));
+        postJson(PAYMENTS + "/vnpay", firstRenterToken, Map.of("bookingId", bookingId))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.message")
+                        .value("Đã hết thời gian giữ chỗ. Vui lòng chọn lại lịch thuê."));
+        assertThat(jdbc.queryForObject("select count(*) from payment_transactions where booking_id = ?",
+                Integer.class, bookingId)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select status from payment_transactions where id = ?", String.class, paymentId))
                 .isEqualTo("PENDING");
         assertThat(jdbc.queryForObject("""
@@ -367,12 +572,31 @@ class BookingApiTests {
 
     @Test
     void twoParticipantsSignAndConfirmHandoverInOrder() throws Exception {
+        String renterIdentity = "012345678901";
+        String renterLicense = "654321098765";
+        String hostIdentity = "987654321098";
+        jdbc.update("""
+                update user_documents d set doc_number = case
+                    when d.doc_type = 'CITIZEN_ID' then ? else ? end
+                from users u join accounts a on a.id = u.account_id
+                where d.user_id = u.id and a.phone = ?
+                """, renterIdentity, renterLicense, renterPhone);
+        jdbc.update("""
+                insert into user_documents (user_id, doc_type, doc_number, front_image_url, back_image_url, verification_status)
+                values (?, 'CITIZEN_ID', ?, 'front.png', 'back.png', 'APPROVED')
+                """, vehicle.getHost().getId(), hostIdentity);
         long bookingId = createBooking();
         String trip = BOOKINGS + "/" + bookingId;
         String contractPdf = trip + "/contract/pdf";
         var terms = Map.of("collateralType", "NONE");
         postJson(trip + "/contract", hostToken, terms).andExpect(status().isConflict());
         confirmBooking(bookingId);
+        mvc.perform(get(trip + "/contract").header(HttpHeaders.AUTHORIZATION, bearer(firstRenterToken)))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(trip + "/review").header(HttpHeaders.AUTHORIZATION, bearer(firstRenterToken)))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(trip + "/review").header(HttpHeaders.AUTHORIZATION, bearer(secondRenterToken)))
+                .andExpect(status().isNotFound());
         mvc.perform(get(contractPdf).header(HttpHeaders.AUTHORIZATION, bearer(firstRenterToken)))
                 .andExpect(status().isNotFound());
         postJson(trip + "/contract", firstRenterToken, terms).andExpect(status().isForbidden());
@@ -395,6 +619,12 @@ class BookingApiTests {
                         "attachment; filename=\"hop-dong-" + bookingId + ".pdf\""))
                 .andReturn().getResponse().getContentAsByteArray();
         assertThat(draft).startsWith("%PDF-".getBytes(StandardCharsets.US_ASCII));
+        assertThat(pdfText(draft)).contains(renterIdentity, renterLicense)
+                .doesNotContain(hostIdentity, hostPhone, renterPhone);
+        byte[] hostDraft = mvc.perform(get(contractPdf).header(HttpHeaders.AUTHORIZATION, bearer(hostToken)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        assertThat(pdfText(hostDraft)).contains(hostIdentity, renterIdentity, renterLicense)
+                .doesNotContain(hostPhone, renterPhone);
 
         String handovers = trip + "/handovers";
         var intake = Map.of("type", "CHECK_IN", "odoReading", 10000, "fuelLevelPct", 85);
@@ -405,8 +635,10 @@ class BookingApiTests {
         postAction(trip + "/contract/sign", firstRenterToken).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SIGNED"))
                 .andExpect(jsonPath("$.counterpartPhone").value(hostPhone));
-        mvc.perform(get(contractPdf).header(HttpHeaders.AUTHORIZATION, bearer(hostToken)))
-                .andExpect(status().isOk()).andExpect(content().contentType(MediaType.APPLICATION_PDF));
+        byte[] signedPdf = mvc.perform(get(contractPdf).header(HttpHeaders.AUTHORIZATION, bearer(hostToken)))
+                .andExpect(status().isOk()).andExpect(content().contentType(MediaType.APPLICATION_PDF))
+                .andReturn().getResponse().getContentAsByteArray();
+        assertThat(pdfText(signedPdf)).contains(hostIdentity, renterIdentity, renterLicense, hostPhone, renterPhone);
         mvc.perform(get(trip + "/contract").header(HttpHeaders.AUTHORIZATION, bearer(hostToken)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.counterpartPhone").value(renterPhone));
         mvc.perform(get(trip + "/contract").header(HttpHeaders.AUTHORIZATION, bearer(secondRenterToken)))
@@ -443,6 +675,9 @@ class BookingApiTests {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.actualReturnTime").isString());
         mvc.perform(get(trip + "/contract").header(HttpHeaders.AUTHORIZATION, bearer(firstRenterToken)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.counterpartPhone").doesNotExist());
+        byte[] completedPdf = mvc.perform(get(contractPdf).header(HttpHeaders.AUTHORIZATION, bearer(firstRenterToken)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        assertThat(pdfText(completedPdf)).contains(hostPhone, renterPhone, renterIdentity, renterLicense);
         assertThat(jdbc.queryForObject("select current_odo from vehicles where id = ?", Integer.class, vehicle.getId())).isEqualTo(10200);
         assertThat(jdbc.queryForObject("""
                 select count(*) from booking_status_logs where booking_id = ? and from_status is not null
@@ -633,7 +868,7 @@ class BookingApiTests {
     }
 
     private User createUser(UserRole role) {
-        return createUser(role, null);
+        return createUser(role, role == UserRole.RENTER ? testPhone() : null);
     }
 
     private User createUser(UserRole role, String phone) {
@@ -656,6 +891,20 @@ class BookingApiTests {
 
     private String bearer(String token) {
         return "Bearer " + token;
+    }
+
+    private String pdfText(byte[] pdf) throws IOException {
+        PdfReader reader = new PdfReader(pdf);
+        try {
+            var extractor = new PdfTextExtractor(reader);
+            var text = new StringBuilder();
+            for (int page = 1; page <= reader.getNumberOfPages(); page++) {
+                text.append(extractor.getTextFromPage(page)).append('\n');
+            }
+            return text.toString();
+        } finally {
+            reader.close();
+        }
     }
 }
 

@@ -25,6 +25,7 @@ import java.util.regex.Pattern;
 @Slf4j
 public class VehicleImageStorage {
     public static final String URL_PREFIX = "/api/v1/vehicles/images/";
+    public static final String AVATAR_URL_PREFIX = "/api/v1/users/me/avatar/";
     private static final long MAX_IMAGE_BYTES = 8L * 1024 * 1024;
     private static final int MAX_IMAGE_DIMENSION = 4000;
     private static final Pattern IMAGE_KEY = Pattern.compile("[a-f0-9]{32}\\.(jpg|png)");
@@ -36,11 +37,19 @@ public class VehicleImageStorage {
     }
 
     public String store(MultipartFile file) {
+        return store(file, root, URL_PREFIX);
+    }
+
+    public String storeAvatar(MultipartFile file) {
+        return store(file, root.resolve("avatars"), AVATAR_URL_PREFIX);
+    }
+
+    private String store(MultipartFile file, Path directory, String urlPrefix) {
         DecodedImage image = decode(file);
         String key = UUID.randomUUID().toString().replace("-", "") + "." + image.extension();
-        Path target = root.resolve(key);
+        Path target = directory.resolve(key);
         try {
-            Files.createDirectories(root);
+            Files.createDirectories(directory);
             Files.createFile(target);
             try {
                 if (!ImageIO.write(image.pixels(), image.extension(), target.toFile())) {
@@ -51,7 +60,7 @@ public class VehicleImageStorage {
                 throw ex;
             }
         } catch (IOException ex) {
-            throw new IllegalStateException("Unable to store vehicle image", ex);
+            throw new IllegalStateException("Unable to store uploaded image", ex);
         }
 
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -60,7 +69,7 @@ public class VehicleImageStorage {
                 if (status == STATUS_ROLLED_BACK) delete(target);
             }
         });
-        return URL_PREFIX + key;
+        return urlPrefix + key;
     }
 
     void restoreBundledImage(String key, Resource source) throws IOException {
@@ -85,25 +94,42 @@ public class VehicleImageStorage {
     }
 
     public ImageContent load(String key) {
+        return load(key, root);
+    }
+
+    public ImageContent loadAvatar(String key) {
+        return load(key, root.resolve("avatars"));
+    }
+
+    private ImageContent load(String key, Path directory) {
         if (!IMAGE_KEY.matcher(key).matches()) {
             throw new ResourceNotFoundException("Vehicle image not found");
         }
         MediaType type = key.endsWith(".png") ? MediaType.IMAGE_PNG : MediaType.IMAGE_JPEG;
         try {
-            return new ImageContent(Files.readAllBytes(root.resolve(key)), type);
+            return new ImageContent(Files.readAllBytes(directory.resolve(key)), type);
         } catch (IOException ex) {
             throw new ResourceNotFoundException("Vehicle image not found");
         }
     }
 
     public void deleteAfterCommit(String url) {
-        String key = url.substring(URL_PREFIX.length());
+        deleteAfterCommit(url, root, URL_PREFIX);
+    }
+
+    public void deleteAvatarAfterCommit(String url) {
+        deleteAfterCommit(url, root.resolve("avatars"), AVATAR_URL_PREFIX);
+    }
+
+    private void deleteAfterCommit(String url, Path directory, String urlPrefix) {
+        if (url == null || !url.startsWith(urlPrefix)) return;
+        String key = url.substring(urlPrefix.length());
         if (!IMAGE_KEY.matcher(key).matches()) return;
 
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                delete(root.resolve(key));
+                delete(directory.resolve(key));
             }
         });
     }
@@ -127,7 +153,7 @@ public class VehicleImageStorage {
                     default -> throw invalidImage();
                 };
                 if (reader.getWidth(0) > MAX_IMAGE_DIMENSION || reader.getHeight(0) > MAX_IMAGE_DIMENSION) {
-                    throw new IllegalArgumentException("Ảnh xe có chiều rộng hoặc chiều cao vượt quá 4000 pixel.");
+                    throw new IllegalArgumentException("Ảnh có chiều rộng hoặc chiều cao vượt quá 4000 pixel.");
                 }
                 BufferedImage pixels = reader.read(0);
                 if (pixels == null) throw invalidImage();

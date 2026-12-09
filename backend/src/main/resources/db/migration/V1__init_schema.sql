@@ -44,6 +44,7 @@ CREATE TABLE users (
     full_name VARCHAR(120) NOT NULL,
     contact_email VARCHAR(150),
     avatar_url VARCHAR(500),
+    delivery_address VARCHAR(300),
 
     reputation_score INT NOT NULL DEFAULT 100
         CHECK (reputation_score >= 0),
@@ -76,12 +77,6 @@ CREATE TABLE roles (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name VARCHAR(30) NOT NULL UNIQUE
 );
-
-INSERT INTO roles (name) VALUES
-    ('RENTER'),
-    ('HOST'),
-    ('STAFF'),
-    ('ADMIN');
 
 CREATE TABLE user_roles (
     user_id BIGINT NOT NULL
@@ -238,7 +233,7 @@ CREATE TABLE payment_transactions (
                                       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- Cụm 5: Hợp đồng, giao nhận, sự cố, đánh giá và thông báo
+-- Cụm 5: Hợp đồng, giao nhận và đánh giá
 CREATE TABLE rental_contracts (
                                   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                                   booking_id BIGINT NOT NULL UNIQUE REFERENCES bookings(id),
@@ -283,16 +278,22 @@ CREATE TABLE reviews (
                          UNIQUE (booking_id, reviewer_id)
 );
 
-CREATE TABLE notifications (
-                               id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-                               user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                               type VARCHAR(50) NOT NULL,
-                               title VARCHAR(200) NOT NULL,
-                               content TEXT NOT NULL,
-                               reference_type VARCHAR(50),
-                               reference_id BIGINT,
-                               is_read BOOLEAN NOT NULL DEFAULT FALSE,
-                               created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+-- Cụm 6: Outbox gửi thông báo. Notification Service lưu Inbox và thông báo trên MySQL.
+CREATE TABLE outbox_events (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    event_id VARCHAR(64) NOT NULL UNIQUE,
+    aggregate_type VARCHAR(50) NOT NULL,
+    aggregate_id BIGINT NOT NULL,
+    event_type VARCHAR(50) NOT NULL,
+    routing_key VARCHAR(100) NOT NULL,
+    payload TEXT NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING'
+        CHECK (status IN ('PENDING', 'PUBLISHED', 'FAILED')),
+    retry_count INT NOT NULL DEFAULT 0,
+    next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    published_at TIMESTAMPTZ,
+    last_error TEXT
 );
 
 -- Indexes
@@ -301,4 +302,4 @@ CREATE INDEX idx_availability_vehicle_time ON vehicle_availability_blocks (vehic
 CREATE INDEX idx_availability_hold_expires ON vehicle_availability_blocks (block_reason, expires_at) WHERE block_reason = 'BOOKING_HOLD';
 CREATE INDEX idx_bookings_renter ON bookings (renter_id, status);
 CREATE INDEX idx_bookings_vehicle ON bookings (vehicle_id, status);
-CREATE INDEX idx_notifications_user_unread ON notifications (user_id, is_read, created_at DESC);
+CREATE INDEX idx_outbox_pending ON outbox_events (next_attempt_at, id) WHERE status = 'PENDING';

@@ -90,7 +90,7 @@ public class VehicleDetailTools {
             LocalDateTime pickup = LocalDateTime.parse(pickupDateTimeIso.trim());
             LocalDateTime ret = LocalDateTime.parse(returnDateTimeIso.trim());
             BookingRequest quoteRequest = new BookingRequest(
-                    vehicleId, pickup, ret, DeliveryType.SELF_PICKUP, null, null, null
+                    vehicleId, pickup, ret, DeliveryType.SELF_PICKUP, null, null, null, null
             );
             BookingPrice price = bookingService.quote(quoteRequest);
             return new AvailabilityQuoteOutput(

@@ -7,6 +7,7 @@ import com.nhkhanh.backend.service.ReviewService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -30,11 +31,12 @@ public class ReviewController {
     }
 
     @GetMapping("/bookings/{bookingId}/review")
-    public ReviewResponse findForBooking(
+    public ResponseEntity<ReviewResponse> findForBooking(
             @PathVariable Long bookingId,
             @AuthenticationPrincipal UserPrincipal principal
     ) {
-        return reviews.findForBooking(bookingId, principal.user());
+        return reviews.findForBooking(bookingId, principal.user()).map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
     @PostMapping("/bookings/{bookingId}/reviews")

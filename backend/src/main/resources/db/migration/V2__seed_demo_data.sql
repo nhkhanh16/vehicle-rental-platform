@@ -34,19 +34,21 @@ ON CONFLICT (phone) WHERE phone IS NOT NULL DO NOTHING;
 INSERT INTO users (
     account_id,
     full_name,
-    contact_email
+    contact_email,
+    delivery_address
 )
 SELECT
     account.id,
     demo.full_name,
-    demo.email
+    demo.email,
+    demo.delivery_address
 FROM (
     VALUES
-        ('0900000001', 'Quản trị GoRide', 'admin@goride.test'),
-        ('0900000002', 'Nhân viên GoRide', 'staff@goride.test'),
-        ('0900000003', 'Chủ xe GoRide', 'host@goride.test'),
-        ('0900000004', 'Khách thuê GoRide', 'renter@goride.test')
-) AS demo (phone, full_name, email)
+        ('0900000001', 'Quản trị GoRide', 'admin@goride.test', NULL),
+        ('0900000002', 'Nhân viên GoRide', 'staff@goride.test', NULL),
+        ('0900000003', 'Chủ xe GoRide', 'host@goride.test', '135 Nam Kỳ Khởi Nghĩa, Quận 1, TP. Hồ Chí Minh'),
+        ('0900000004', 'Khách thuê GoRide', 'renter@goride.test', '18 Nguyễn Trãi, Quận 1, TP. Hồ Chí Minh')
+) AS demo (phone, full_name, email, delivery_address)
 JOIN accounts account ON account.phone = demo.phone
 ON CONFLICT (account_id) DO NOTHING;
 
@@ -404,125 +406,97 @@ ON CONFLICT (vehicle_id, feature_id) DO NOTHING;
 
 
 -- =========================================================
--- 10. SEED DEMO BOOKINGS
+-- 10. SEED COMPLETED DEMO TRIPS
 -- =========================================================
--- renter_id still references users.id.
--- RENTER role is checked through user_roles.
+-- Completed fixtures do not reserve vehicle availability or publish notifications.
 
-WITH demo (booking_code, plate, days_from_today, status) AS (
+WITH demo (booking_code, plate, days_ago, odometer, rating, review) AS (
     VALUES
-        ('GORIDE-DEMO-001', 'GORIDE-DEMO-01',  7, 'PENDING_PAYMENT'),
-        ('GORIDE-DEMO-002', 'GORIDE-DEMO-05',  4, 'CONFIRMED'),
-        ('GORIDE-DEMO-003', 'GORIDE-DEMO-08', -5, 'COMPLETED'),
-        ('GORIDE-DEMO-004', 'GORIDE-DEMO-07', 10, 'CANCELLED')
-)
-INSERT INTO bookings (
-    booking_code,
-    renter_id,
-    vehicle_id,
-    pickup_time,
-    return_time,
-    actual_return_time,
-    rental_subtotal,
-    weekend_surcharge,
-    total_amount,
-    online_hold_amount,
-    direct_pay_amount,
-    status,
-    created_at
-)
-SELECT
-    demo.booking_code,
-    renter.id,
-    vehicle.id,
-    trip.pickup_time,
-    trip.pickup_time + INTERVAL '1 day',
-    CASE WHEN demo.status = 'COMPLETED' THEN trip.pickup_time + INTERVAL '1 day' END,
-    pricing.base_daily_price,
-    quote.weekend_surcharge,
-    pricing.base_daily_price + quote.weekend_surcharge,
-    hold.amount,
-    pricing.base_daily_price + quote.weekend_surcharge - hold.amount,
-    demo.status,
-    CASE WHEN demo.status = 'COMPLETED' THEN trip.pickup_time - INTERVAL '2 days'
-         ELSE CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh' END
-FROM demo
-JOIN vehicles vehicle ON vehicle.license_plate = demo.plate
-JOIN vehicle_pricing_rules pricing
-    ON pricing.vehicle_id = vehicle.id
-JOIN users renter
-    ON renter.contact_email = 'renter@goride.test'
-    AND EXISTS (
-        SELECT 1
-        FROM user_roles ur
-        JOIN roles r ON r.id = ur.role_id
-        WHERE ur.user_id = renter.id
-          AND r.name = 'RENTER'
+        ('GORIDE-DEMO-001', 'GORIDE-DEMO-01', 7, 12400, 5, 'Xe sạch, nhận và trả xe thuận tiện.'),
+        ('GORIDE-DEMO-002', 'GORIDE-DEMO-05', 3, 7230, 4, 'Xe đúng mô tả, chủ xe hướng dẫn rõ ràng.'),
+        ('GORIDE-DEMO-003', 'GORIDE-DEMO-08', 5, 12520, 5, 'Xe sạch, nhận và trả xe đúng giờ.'),
+        ('GORIDE-DEMO-004', 'GORIDE-DEMO-07', 4, 8900, 5, 'Xe chạy tốt và bàn giao đúng hẹn.')
+), booked AS (
+    INSERT INTO bookings (
+        booking_code, renter_id, vehicle_id, pickup_time, return_time, actual_return_time,
+        rental_subtotal, weekend_surcharge, total_amount, online_hold_amount, direct_pay_amount,
+        status, created_at, updated_at
     )
-CROSS JOIN LATERAL (
-    SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
-           + demo.days_from_today + TIME '09:00' AS pickup_time
-) trip
-CROSS JOIN LATERAL (
-    SELECT CASE WHEN EXTRACT(ISODOW FROM trip.pickup_time) IN (6, 7)
-                THEN ROUND(pricing.base_daily_price * pricing.weekend_surcharge_pct / 100, 2)
-                ELSE 0 END AS weekend_surcharge
-) quote
-CROSS JOIN LATERAL (
-    SELECT
-        ROUND(
-            (pricing.base_daily_price + quote.weekend_surcharge) * pricing.reservation_deposit_pct / 100,
-            2
-        ) AS amount
-) hold
-ON CONFLICT (booking_code) DO NOTHING;
-
-INSERT INTO vehicle_availability_blocks (
-    vehicle_id, booking_id, start_time, end_time, block_reason, expires_at, created_at
+    SELECT demo.booking_code, renter.id, vehicle.id, trip.pickup_time,
+           trip.pickup_time + INTERVAL '1 day', trip.pickup_time + INTERVAL '1 day',
+           pricing.base_daily_price, quote.weekend_surcharge, quote.total_amount,
+           deposit.amount, quote.total_amount - deposit.amount,
+           'COMPLETED', trip.pickup_time - INTERVAL '2 days', trip.pickup_time + INTERVAL '1 day'
+    FROM demo
+    JOIN vehicles vehicle ON vehicle.license_plate = demo.plate
+    JOIN vehicle_pricing_rules pricing ON pricing.vehicle_id = vehicle.id
+    JOIN accounts account ON account.phone = '0900000004'
+    JOIN users renter ON renter.account_id = account.id
+    CROSS JOIN LATERAL (
+        SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+               - demo.days_ago + TIME '09:00' AS pickup_time
+    ) trip
+    CROSS JOIN LATERAL (
+        SELECT CASE WHEN EXTRACT(ISODOW FROM trip.pickup_time) IN (6, 7)
+                    THEN ROUND(pricing.base_daily_price * pricing.weekend_surcharge_pct / 100, 2)
+                    ELSE 0 END AS amount
+    ) surcharge
+    CROSS JOIN LATERAL (
+        SELECT surcharge.amount AS weekend_surcharge, pricing.base_daily_price + surcharge.amount AS total_amount
+    ) quote
+    CROSS JOIN LATERAL (
+        SELECT ROUND(quote.total_amount * pricing.reservation_deposit_pct / 100, 2) AS amount
+    ) deposit
+    ORDER BY demo.booking_code
+    ON CONFLICT (booking_code) DO NOTHING
+    RETURNING *
+), payment_history AS (
+    INSERT INTO payment_transactions (
+        booking_id, user_id, tx_type, amount, gateway, gateway_tx_id, idempotency_key, status, created_at
+    )
+    SELECT b.id, payment.user_id, payment.tx_type, payment.amount, 'MOCK',
+           payment.gateway_tx_id, payment.idempotency_key, 'COMPLETED', payment.created_at
+    FROM booked b
+    JOIN vehicles v ON v.id = b.vehicle_id
+    CROSS JOIN LATERAL (VALUES
+        (b.renter_id, 'RESERVATION_PAYMENT', b.online_hold_amount,
+         'MOCK-' || b.booking_code, 'SEED-DEPOSIT-' || b.booking_code, b.created_at + INTERVAL '5 minutes'),
+        (v.host_id, 'HOST_PAYOUT', b.online_hold_amount - ROUND(b.total_amount * 0.15, 2),
+         'SEED-PAYOUT-' || b.booking_code, 'PAYOUT-BK' || b.id, b.actual_return_time + INTERVAL '3 hours')
+    ) AS payment(user_id, tx_type, amount, gateway_tx_id, idempotency_key, created_at)
+    WHERE payment.amount > 0
+), signed_contracts AS (
+    INSERT INTO rental_contracts (
+        booking_id, contract_code, collateral_type, host_confirmed_at, renter_confirmed_at, status, created_at
+    )
+    SELECT b.id, 'HD-' || b.booking_code, 'NONE', b.pickup_time - INTERVAL '2 hours',
+           b.pickup_time - INTERVAL '1 hour', 'SIGNED', b.pickup_time - INTERVAL '1 day'
+    FROM booked b
+), handover_history AS (
+    INSERT INTO handover_records (
+        booking_id, handover_type, odo_reading, fuel_level_pct, host_confirmed_at, renter_confirmed_at, created_at
+    )
+    SELECT b.id, step.kind, step.odometer, step.fuel, step.happened_at, step.happened_at, step.happened_at
+    FROM booked b
+    JOIN demo ON demo.booking_code = b.booking_code
+    CROSS JOIN LATERAL (VALUES
+        ('CHECK_IN', demo.odometer, 95, b.pickup_time),
+        ('CHECK_OUT', demo.odometer + 180, 70, b.actual_return_time)
+    ) AS step(kind, odometer, fuel, happened_at)
+), published_reviews AS (
+    INSERT INTO reviews (booking_id, reviewer_id, target_user_id, vehicle_id, rating, comment, is_published, created_at)
+    SELECT b.id, b.renter_id, v.host_id, v.id, demo.rating, demo.review, TRUE, b.actual_return_time + INTERVAL '2 hours'
+    FROM booked b
+    JOIN demo ON demo.booking_code = b.booking_code
+    JOIN vehicles v ON v.id = b.vehicle_id
 )
-SELECT b.vehicle_id, b.id, b.pickup_time, b.return_time,
-       CASE WHEN b.status = 'PENDING_PAYMENT' THEN 'BOOKING_HOLD' ELSE 'BOOKING_CONFIRMED' END,
-       CASE WHEN b.status = 'PENDING_PAYMENT' THEN b.created_at + INTERVAL '15 minutes' END,
-       b.created_at
-FROM bookings b
-WHERE b.booking_code IN ('GORIDE-DEMO-001', 'GORIDE-DEMO-002');
-
-INSERT INTO payment_transactions (
-    booking_id, user_id, tx_type, amount, gateway, gateway_tx_id, idempotency_key, status, created_at
-)
-SELECT b.id, b.renter_id, 'RESERVATION_PAYMENT', b.online_hold_amount, 'MOCK',
-       'MOCK-' || b.booking_code, 'SEED-DEPOSIT-' || b.booking_code, 'COMPLETED', b.created_at
-FROM bookings b
-WHERE b.booking_code IN ('GORIDE-DEMO-002', 'GORIDE-DEMO-003')
-ON CONFLICT (idempotency_key) DO NOTHING;
-
-INSERT INTO rental_contracts (
-    booking_id, contract_code, collateral_type, host_confirmed_at, renter_confirmed_at, status, created_at
-)
-SELECT b.id, 'HD-GORIDE-DEMO-003', 'NONE', b.pickup_time - INTERVAL '2 hours',
-       b.pickup_time - INTERVAL '1 hour', 'SIGNED', b.created_at
-FROM bookings b
-WHERE b.booking_code = 'GORIDE-DEMO-003'
-ON CONFLICT (booking_id) DO NOTHING;
-
-INSERT INTO handover_records (
-    booking_id, handover_type, odo_reading, fuel_level_pct, host_confirmed_at, renter_confirmed_at, created_at
-)
-SELECT b.id, handover.kind, handover.odo, handover.fuel,
-       handover.happened_at, handover.happened_at, handover.happened_at
-FROM bookings b
-CROSS JOIN LATERAL (
-    VALUES
-        ('CHECK_IN', 12520, 95, b.pickup_time),
-        ('CHECK_OUT', 12700, 70, b.actual_return_time)
-) AS handover (kind, odo, fuel, happened_at)
-WHERE b.booking_code = 'GORIDE-DEMO-003'
-ON CONFLICT (booking_id, handover_type) DO NOTHING;
-
-INSERT INTO reviews (booking_id, reviewer_id, target_user_id, vehicle_id, rating, comment, is_published, created_at)
-SELECT b.id, b.renter_id, v.host_id, v.id, 5,
-       'Xe sạch, nhận và trả xe đúng giờ.', TRUE, b.actual_return_time + INTERVAL '2 hours'
-FROM bookings b
-JOIN vehicles v ON v.id = b.vehicle_id
-WHERE b.booking_code = 'GORIDE-DEMO-003'
-ON CONFLICT (booking_id, reviewer_id) DO NOTHING;
+INSERT INTO booking_status_logs (booking_id, from_status, to_status, changed_by, reason, created_at)
+SELECT b.id, step.from_status, step.to_status, b.renter_id, step.reason, step.happened_at
+FROM booked b
+CROSS JOIN LATERAL (VALUES
+    (NULL::varchar, 'PENDING_PAYMENT', 'Seed: tạo đơn mẫu', b.created_at),
+    ('PENDING_PAYMENT', 'CONFIRMED', 'Seed: xác nhận cọc mô phỏng', b.created_at + INTERVAL '5 minutes'),
+    ('CONFIRMED', 'IN_PROGRESS', 'Seed: xác nhận nhận xe', b.pickup_time),
+    ('IN_PROGRESS', 'COMPLETED', 'Seed: xác nhận trả xe', b.actual_return_time)
+) AS step(from_status, to_status, reason, happened_at)
+ORDER BY b.id, step.happened_at;

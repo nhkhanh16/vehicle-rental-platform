@@ -31,8 +31,10 @@ public class RentalTripController {
     private final RentalTripService trips;
 
     @GetMapping("/contract")
-    public RentalContractResponse getContract(@PathVariable Long bookingId, @AuthenticationPrincipal UserPrincipal principal) {
-        return trips.getContract(bookingId, principal.user());
+    public ResponseEntity<RentalContractResponse> getContract(@PathVariable Long bookingId,
+                                                              @AuthenticationPrincipal UserPrincipal principal) {
+        return trips.getContract(bookingId, principal.user()).map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
     @GetMapping(value = "/contract/pdf", produces = MediaType.APPLICATION_PDF_VALUE)

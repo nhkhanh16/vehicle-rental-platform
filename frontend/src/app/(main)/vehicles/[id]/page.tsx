@@ -7,12 +7,14 @@ import {
   ArrowLeft,
   Fuel,
   Gauge,
+  KeyRound,
   MapPin,
   Settings2,
   Sparkles,
   Star,
   UserCheck,
   Users,
+  Wallet,
 } from "lucide-react";
 import {
   canDeliver,
@@ -261,38 +263,41 @@ function VehicleDetail({ id, searchParams }: { id: number; searchParams: URLSear
             </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-5">
-            <h2 className="text-lg font-semibold text-slate-900">
-              Điều khoản &amp; Phụ phí
-            </h2>
-            <ul className="mt-3 grid gap-2 text-sm text-slate-600 sm:grid-cols-2">
-              <li>
-                • Giới hạn quãng đường:{" "}
-                <strong className="text-slate-900">
-                  {vehicle.pricing.dailyKmLimit} km/ngày
-                </strong>
-              </li>
-              <li>
-                • Phí vượt giới hạn:{" "}
-                <strong className="text-slate-900">
-                  {formatVND(vehicle.pricing.extraKmFee)}/km
-                </strong>
-              </li>
-              <li>
-                • Phí quá giờ:{" "}
-                <strong className="text-slate-900">
-                  {formatVND(vehicle.pricing.overtimeHourlyFee)}/giờ
-                </strong>
-              </li>
-              <li>
-                • Giao xe tận nơi:{" "}
-                <strong className="text-slate-900">
-                  {formatVND(vehicle.pricing.deliveryFeePerKm)}/km (tối đa{" "}
-                  {vehicle.pricing.maxDeliveryKm} km)
-                </strong>
-              </li>
-            </ul>
-          </div>
+          <section aria-labelledby="rental-options-title" className="rounded-2xl border border-emerald-100 bg-emerald-50/65 p-4 sm:p-5">
+            <h2 id="rental-options-title" className="text-lg font-semibold text-slate-900">Nhận xe và thanh toán</h2>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-emerald-100 bg-white p-4">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                  <KeyRound className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+                  Hình thức nhận xe
+                </h3>
+                <p className="mt-2 text-sm font-semibold text-emerald-800">
+                  {canDeliver(vehicle) ? "Tự nhận hoặc giao tận nơi" : "Tự nhận xe"}
+                </p>
+                <p className="mt-1 text-sm leading-relaxed text-slate-600">
+                  {canDeliver(vehicle)
+                    ? "Tự nhận không mất phí giao xe. Nếu chọn giao tận nơi, phí được tính khi bạn chọn địa chỉ ở bước đặt xe."
+                    : "Nhận xe tại điểm của chủ xe, không mất phí giao xe."}
+                </p>
+              </div>
+              <div className="rounded-xl border border-emerald-100 bg-white p-4">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                  <Wallet className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+                  Cọc giữ chỗ
+                </h3>
+                <p className="mt-2 text-sm font-semibold text-emerald-800">
+                  {vehicle.pricing.reservationDepositPct > 0
+                    ? `${vehicle.pricing.reservationDepositPct.toLocaleString("vi-VN")}% tổng tiền theo đơn`
+                    : "Không yêu cầu đặt cọc"}
+                </p>
+                <p className="mt-1 text-sm leading-relaxed text-slate-600">
+                  {vehicle.pricing.reservationDepositPct > 0
+                    ? "Thanh toán cọc để xác nhận đơn. Phần còn lại, nếu có, trả trực tiếp cho chủ xe khi nhận xe."
+                    : "Thanh toán tiền thuê trực tiếp cho chủ xe khi nhận xe."}
+                </p>
+              </div>
+            </div>
+          </section>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <div className="flex items-center justify-between">

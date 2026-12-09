@@ -45,6 +45,6 @@ public class AuthController {
     @GetMapping("/me")
     @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
     public UserResponse me(@AuthenticationPrincipal UserPrincipal principal) {
-        return UserResponse.fromEntity(principal.user());
+        return UserResponse.fromProfile(principal.user());
     }
 }

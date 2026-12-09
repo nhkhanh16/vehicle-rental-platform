@@ -56,6 +56,7 @@ public class PaymentService {
     private final VehicleAvailabilityBlockRepository blocks;
     private final BookingStatusLogRepository statusLogs;
     private final NotificationService notifications;
+    private final PromotionService promotions;
     private final VnpayProperties vnpay;
 
     public boolean isVnpayEnabled() {
@@ -527,7 +528,7 @@ public class PaymentService {
         Booking booking = tx.getBooking();
         notifications.create(
                 booking.getVehicle().getHost(),
-                "HOST_PAYOUT_COMPLETED",
+                "PAYOUT_COMPLETED",
                 "Đã chi trả doanh thu chuyến đi",
                 "Khoản quyết toán cho đơn " + booking.getBookingCode() + " đã được chi trả (" + gatewayTransactionId + ").",
                 "BOOKING",
@@ -607,6 +608,8 @@ public class PaymentService {
         }
 
         lockVehicle(booking);
+        // Serialize an expiring promotion hold with new bookings on other vehicles.
+        promotions.lockForDeposit(booking.getPromotion());
         LocalDateTime now = BookingService.now();
         VehicleAvailabilityBlock hold = requireActiveHold(booking, now);
         payment.complete(receipt.gatewayTransactionId());
@@ -636,7 +639,7 @@ public class PaymentService {
         }
         return blocks.findFirstByBookingIdAndBlockReasonOrderByIdDesc(booking.getId(), AvailabilityBlockReason.BOOKING_HOLD)
                 .filter(hold -> hold.getExpiresAt() != null && hold.getExpiresAt().isAfter(now))
-                .orElseThrow(() -> new BookingConflictException("The reservation hold has expired"));
+                .orElseThrow(() -> new BookingConflictException("Đã hết thời gian giữ chỗ. Vui lòng chọn lại lịch thuê."));
     }
 
     private ResourceNotFoundException bookingNotFound(Long id) {

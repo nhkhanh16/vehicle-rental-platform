@@ -4,8 +4,10 @@ import type { User } from "@/types/rental";
 const SESSION_COOKIE = "goride_session";
 const COOKIE_PATH = "/api/backend";
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api/v1").replace(/\/+$/, "");
+const NOTIFICATION_API_URL = (process.env.NOTIFICATION_API_URL || "http://localhost:8081").replace(/\/+$/, "");
 const NO_STORE = { "Cache-Control": "no-store" };
 const VEHICLE_IMAGE_PATH = /^vehicles\/images\/[a-f0-9]{32}\.(?:jpg|png)$/;
+const PROFILE_AVATAR_PATH = /^users\/me\/avatar\/[a-f0-9]{32}\.(?:jpg|png)$/;
 const HOST_VEHICLE_FORM_PATH = /^host\/vehicles(?:\/[1-9]\d*)?$/;
 const CONTRACT_PDF_PATH = /^bookings\/[1-9]\d*\/contract\/pdf$/;
 
@@ -25,6 +27,7 @@ function isAllowed(path: string, method: string) {
         "payments/vnpay/return",
         "payments/host/earnings",
         "admin/payments/summary",
+        "admin/booking-statistics",
         "admin/payments/transactions",
         "admin/payments/vnpay/return",
         "car-models",
@@ -36,16 +39,18 @@ function isAllowed(path: string, method: string) {
         "host/bookings",
         "users/me/kyc-documents",
         "admin/users",
+        "admin/promotions",
         "admin/kyc-documents",
         "notifications",
+        "notifications/unread-count",
       ].includes(path) ||
-        VEHICLE_IMAGE_PATH.test(path) ||
+        VEHICLE_IMAGE_PATH.test(path) || PROFILE_AVATAR_PATH.test(path) ||
         CONTRACT_PDF_PATH.test(path) ||
         new RegExp(`^(?:vehicles/${id}(?:/availability|/reviews)?|host/vehicles/${id}(?:/availability-blocks)?|admin/vehicles/${id}|bookings/${id}(?:/contract|/handovers|/review)?|host/bookings/${id}|kyc-documents/${id}/images/(?:front|back))$`).test(path);
     case "PATCH":
-      return new RegExp(`^(?:admin/users/${id}/status|admin/kyc-documents/${id}/review|admin/vehicles/${id}/review|host/vehicles/${id}/status|notifications/${id}/read|notifications/read-all)$`).test(path);
+      return new RegExp(`^(?:admin/(?:users|promotions)/${id}/status|admin/kyc-documents/${id}/review|admin/vehicles/${id}/review|host/vehicles/${id}/status|notifications/${id}/read|notifications/read-all)$`).test(path);
     case "PUT":
-      return new RegExp(`^(?:(?:car-models|features|host/vehicles)/${id})$`).test(path);
+      return path === "users/me/profile" || new RegExp(`^(?:(?:car-models|features|host/vehicles)/${id})$`).test(path);
     case "DELETE":
       return new RegExp(`^(?:(?:car-models|features)/${id}|host/vehicles/${id}/availability-blocks/${id})$`).test(path);
     case "POST":
@@ -54,6 +59,7 @@ function isAllowed(path: string, method: string) {
         "auth/admin/login",
         "auth/google",
         "auth/register",
+        "admin/promotions",
         "auth/logout",
         "car-models",
         "features",
@@ -105,6 +111,7 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
   }
 
   const isContractPdf = method === "GET" && CONTRACT_PDF_PATH.test(path);
+  const isNotification = path === "notifications" || path.startsWith("notifications/");
   const headers = new Headers({ Accept: isContractPdf ? "application/pdf, application/json" : "application/json" });
   const isVehicleImage = method === "GET" && VEHICLE_IMAGE_PATH.test(path);
   const publicGet = method === "GET" && (
@@ -113,7 +120,9 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
     new RegExp(`^vehicles/${id}(?:/availability|/reviews)?$`).test(path)
   );
   const isAiEndpoint = method === "POST" && (path === "ai/conversations" || path === "ai/chat");
-  const publicPost = method === "POST" && (path === "bookings/quote" || isAiEndpoint);
+  const publicPost = method === "POST" && (
+    path === "bookings/quote" || path === "maps/reverse-geocode" || path === "maps/autocomplete" || isAiEndpoint
+  );
   const publicAuth = path.startsWith("auth/") && path !== "auth/me" && path !== "auth/logout";
   const requiresSession = !publicGet && !publicPost && !publicAuth;
   const token = request.cookies.get(SESSION_COOKIE)?.value;
@@ -127,11 +136,13 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
     const contentType = rawContentType.split(";")[0].trim().toLowerCase();
     const bodylessAction = method === "POST" && !contentType &&
       new RegExp(`^(?:payments/${id}/mock-confirm|admin/payments/transactions/${id}/(?:approve|vnpay)|host/bookings/${id}/cancel|bookings/${id}/(?:cancel|contract/sign|handovers/${id}/confirm))$`).test(path);
-    if (bodylessAction || (method === "POST" && path === "ai/conversations" && !contentType)) {
+    if (bodylessAction || (method === "PATCH" && isNotification && !contentType) ||
+        (method === "POST" && path === "ai/conversations" && !contentType)) {
       body = undefined;
     } else if (contentType === "multipart/form-data" && path === "users/me/kyc-documents") {
       body = await request.formData();
-    } else if (contentType === "multipart/form-data" && HOST_VEHICLE_FORM_PATH.test(path)) {
+    } else if (contentType === "multipart/form-data" &&
+        (HOST_VEHICLE_FORM_PATH.test(path) || path === "users/me/profile")) {
       headers.set("Content-Type", rawContentType);
       body = request.body ?? undefined;
       duplex = "half";
@@ -153,7 +164,8 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
       redirect: "error",
       signal: AbortSignal.timeout(timeoutMs),
     };
-    const upstream = await fetch(API_BASE_URL + "/" + path + request.nextUrl.search, options);
+    const baseUrl = isNotification ? NOTIFICATION_API_URL + "/api/v1" : API_BASE_URL;
+    const upstream = await fetch(baseUrl + "/" + path + request.nextUrl.search, options);
 
     const isSessionLogin = path === "auth/login" || path === "auth/admin/login" || path === "auth/google";
     if (isSessionLogin && upstream.ok) {
@@ -173,7 +185,7 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
       if (disposition) responseHeaders.set("Content-Disposition", disposition);
       responseHeaders.set("X-Content-Type-Options", "nosniff");
     }
-    if (isVehicleImage) responseHeaders.set("X-Content-Type-Options", "nosniff");
+    if (isVehicleImage || PROFILE_AVATAR_PATH.test(path)) responseHeaders.set("X-Content-Type-Options", "nosniff");
     return new NextResponse(upstream.body, { status: upstream.status, headers: responseHeaders });
   } catch (error) {
     if (isAiEndpoint && error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {

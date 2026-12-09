@@ -20,6 +20,21 @@ import { DEMO_MODE } from "@/services/demoMode";
 import { formatVND } from "@/utils/format";
 import { defaultRentalTimes } from "@/utils/rentalTime";
 
+const DELIVERY_DRAFT = "goride:checkout-delivery";
+
+function readDeliveryDraft(trip: string): SelectedLocation | null {
+  try {
+    const stored = window.sessionStorage.getItem(DELIVERY_DRAFT);
+    if (!stored) return null;
+    const { trip: draftTrip, location } = JSON.parse(stored) as { trip: string; location?: SelectedLocation };
+    if (draftTrip !== trip || typeof location?.address !== "string" || !location.address.trim()
+      || !Number.isFinite(location.lat) || !Number.isFinite(location.lng)) return null;
+    return location;
+  } catch {
+    return null;
+  }
+}
+
 function CheckoutContent() {
   const searchParams = useSearchParams();
   const hydrated = useBrowserStorage();
@@ -43,14 +58,27 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
   );
   const [deliveryType, setDeliveryType] = useState<DeliveryType>(() =>
     searchParams.get("deliveryType") === "DELIVERY" ? "DELIVERY" : "SELF_PICKUP");
-  const [deliveryLocation, setDeliveryLocation] = useState<SelectedLocation | null>(null);
-  const [promoCode, setPromoCode] = useState("");
+  const resumeDelivery = searchParams.get("resumeDelivery") === "1";
+  const [deliveryLocation, setDeliveryLocation] = useState<SelectedLocation | null>(() => (
+    resumeDelivery ? readDeliveryDraft(JSON.stringify([vehicleId, pickupTime, returnTime])) : null
+  ));
+  const [promoCode, setPromoCode] = useState(() => searchParams.get("promo")?.trim().toUpperCase().slice(0, 30) ?? "");
+  const [promoInput, setPromoInput] = useState(promoCode);
   const [submitting, setSubmitting] = useState(false);
   const [quoteResult, setQuoteResult] = useState<{
     key: string;
     quote?: Awaited<ReturnType<typeof getBookingQuote>>;
     error?: string;
   }>();
+
+  useEffect(() => {
+    if (!resumeDelivery) return;
+    try {
+      window.sessionStorage.removeItem(DELIVERY_DRAFT);
+    } catch {
+      // The checkout can still run when browser storage is unavailable.
+    }
+  }, [resumeDelivery]);
 
   useEffect(() => {
     if (!Number.isSafeInteger(vehicleId) || vehicleId < 1) return;
@@ -72,7 +100,7 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
 
   const bookingError = vehicle ? getBookingError(vehicle, pickupTime, returnTime) : null;
   const quoteKey = JSON.stringify([
-    vehicleId, pickupTime, returnTime, effectiveDeliveryType, DEMO_MODE ? promoCode : "",
+    vehicleId, pickupTime, returnTime, effectiveDeliveryType, promoCode,
     effectiveDeliveryType === "DELIVERY" ? deliveryLocation : null,
   ]);
   useEffect(() => {
@@ -80,15 +108,16 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
     if (effectiveDeliveryType === "DELIVERY" &&
         (!deliveryLocation || !deliveryLocation.address.trim() ||
           !Number.isFinite(deliveryLocation.lat) || !Number.isFinite(deliveryLocation.lng))) {
-      setQuoteResult(undefined);
       return;
     }
     const controller = new AbortController();
     getBookingQuote(
       vehicle, pickupTime, returnTime, effectiveDeliveryType,
-      DEMO_MODE ? promoCode : undefined, controller.signal, deliveryLocation ?? undefined,
+      promoCode, controller.signal, deliveryLocation ?? undefined,
     )
-      .then((quote) => setQuoteResult({ key: quoteKey, quote }))
+      .then((quote) => {
+        if (!controller.signal.aborted) setQuoteResult({ key: quoteKey, quote });
+      })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
           setQuoteResult({ key: quoteKey, error: error instanceof Error ? error.message : "Không thể lấy báo giá." });
@@ -121,7 +150,9 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
 
   const eligibilityError = user && ((!['RENTER', 'HOST'].includes(user.role)) || user.id === vehicle.hostId || user.status !== "ACTIVE")
     ? "Tài khoản này không thể đặt xe này." : null;
-  const finalBookingError = eligibilityError || bookingError;
+  const missingPhone = Boolean(user && !/^0[0-9]{9}$/.test(user.phone ?? ""));
+  const finalBookingError = eligibilityError || bookingError ||
+    (missingPhone ? "Bạn cần có số điện thoại để đặt xe." : null);
 
   async function handleConfirm() {
     if (!vehicle || !ready || submitting || finalBookingError || quoteError || !calc || calc.promoError) return;
@@ -132,6 +163,18 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
         return: returnTime,
         deliveryType: effectiveDeliveryType,
       });
+      if (promoCode) booking.set("promo", promoCode);
+      if (effectiveDeliveryType === "DELIVERY" && deliveryLocation) {
+        try {
+          window.sessionStorage.setItem(DELIVERY_DRAFT, JSON.stringify({
+            trip: JSON.stringify([vehicleId, pickupTime, returnTime]),
+            location: deliveryLocation,
+          }));
+          booking.set("resumeDelivery", "1");
+        } catch {
+          // Continue signing in if browser storage is unavailable.
+        }
+      }
       router.push("/login?" + new URLSearchParams({ next: "/bookings/checkout?" + booking }));
       return;
     }
@@ -145,7 +188,9 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
         vehicleId, pickupTime, returnTime, deliveryType: effectiveDeliveryType,
         deliveryLocation: deliveryLocation ?? undefined, promoCode,
       });
-      showToast(DEMO_MODE ? `Đã tạo đơn mô phỏng ${created.bookingCode}.` : `Đã tạo đơn ${created.bookingCode}, đang chờ thanh toán.`);
+      showToast(DEMO_MODE ? `Đã tạo đơn mô phỏng ${created.bookingCode}.`
+        : created.status === "CONFIRMED" ? `Đơn ${created.bookingCode} đã được xác nhận.`
+          : `Đã tạo đơn ${created.bookingCode}, đang chờ thanh toán.`);
       router.push(`/bookings/${created.id}`);
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Không thể tạo đơn.", "error");
@@ -235,17 +280,29 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
               </select>
             </div>
 
-            {effectiveDeliveryType === "DELIVERY" && (
-              <LocationPicker
-                label="Chọn vị trí giao xe"
-                city={vehicle.city}
-                value={deliveryLocation}
-                onChange={setDeliveryLocation}
-              />
+            {effectiveDeliveryType === "DELIVERY" && ready && (
+              <div className="space-y-3">
+                {user?.deliveryAddress && (
+                  <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+                    <strong>Địa chỉ đã lưu</strong> · {user.deliveryAddress}
+                  </p>
+                )}
+                <LocationPicker
+                  label="Chọn vị trí giao xe"
+                  city={vehicle.city}
+                  initialAddress={user?.deliveryAddress ?? ""}
+                  value={deliveryLocation}
+                  onChange={setDeliveryLocation}
+                  onClearSelection={() => setDeliveryLocation(null)}
+                />
+              </div>
             )}
           </div>
 
-          {DEMO_MODE && <div className="rounded-2xl border border-slate-200 bg-white p-5">
+          <form className="rounded-2xl border border-slate-200 bg-white p-5" onSubmit={(event) => {
+            event.preventDefault();
+            if (!submitting) setPromoCode(promoInput.trim().toUpperCase());
+          }}>
             <h3 className="flex items-center gap-2 font-semibold text-slate-900">
               <Tag className="h-4 w-4 text-emerald-600" />
               <span>Mã khuyến mãi</span>
@@ -254,21 +311,30 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
               <input
                 type="text"
                 aria-label="Mã khuyến mãi"
-                placeholder="Nhập mã ưu đãi (VD: WELCOME10)"
-                value={promoCode}
-                onChange={(e) => setPromoCode(e.target.value)}
-                className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm uppercase focus:border-emerald-600 focus:outline-none"
+                placeholder="Nhập mã ưu đãi"
+                autoComplete="off"
+                maxLength={30}
+                value={promoInput}
+                disabled={submitting}
+                onChange={(e) => setPromoInput(e.target.value)}
+                className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm uppercase focus-visible:outline-2 focus-visible:outline-emerald-700"
               />
+              <button type="submit" disabled={submitting || quoteLoading || !promoInput.trim()}
+                className="shrink-0 rounded-xl border border-emerald-700 px-3 text-sm font-semibold text-emerald-800 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-emerald-700 disabled:opacity-50">
+                Áp dụng
+              </button>
             </div>
-            {calc?.promoError ? (
-              <p className="mt-2 text-xs text-rose-600">{calc.promoError}</p>
-            ) : calc && calc.discountAmount > 0 ? (
-              <p className="mt-2 flex items-center gap-1 text-xs text-emerald-600">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Đã áp dụng giảm {formatVND(calc.discountAmount)}
+            {promoCode && <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+              <p role={quoteError || calc?.promoError ? "alert" : "status"} className={quoteError || calc?.promoError ? "text-rose-700" : "text-emerald-800"}>
+                {quoteError || calc?.promoError || (calc ? <>
+                  <CheckCircle2 className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />
+                  Đã áp dụng {promoCode} · Giảm {formatVND(calc.discountAmount)}
+                </> : "Đang chờ báo giá để kiểm tra mã.")}
               </p>
-            ) : null}
-          </div>}
+              <button type="button" disabled={submitting} className="font-medium text-slate-700 underline"
+                onClick={() => { setPromoCode(""); setPromoInput(""); }}>Gỡ mã</button>
+            </div>}
+          </form>
         </div>
 
         <div className="lg:col-span-1">
@@ -276,7 +342,7 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
             <h3 className="font-semibold text-slate-900">Chi tiết giá</h3>
             <div className="mt-4 space-y-2.5 text-sm">
               {quoteLoading && <p role="status" className="text-sm text-slate-500">Đang kiểm tra lịch và báo giá...</p>}
-              {quoteError && <p role="alert" className="text-sm text-rose-700">{quoteError}</p>}
+              {quoteError && !promoCode && <p role="alert" className="text-sm text-rose-700">{quoteError}</p>}
               {calc && <>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Tiền thuê ({calc.days} ngày)</span>
@@ -291,7 +357,7 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
                 {calc.weekendSurcharge > 0 && <div className="flex justify-between">
                   <span className="text-slate-500">Phụ phí cuối tuần</span><span>{formatVND(calc.weekendSurcharge)}</span>
                 </div>}
-                {DEMO_MODE && calc.discountAmount > 0 && (
+                {calc.discountAmount > 0 && (
                   <div className="flex justify-between text-emerald-600">
                     <span>Giảm giá</span><span>-{formatVND(calc.discountAmount)}</span>
                   </div>
@@ -314,6 +380,9 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
             </div>}
 
             {finalBookingError && <p className="mt-4 text-sm text-rose-700" role="status">{finalBookingError}</p>}
+            {missingPhone && <Link href="/profile#contact-details" className="mt-2 inline-block text-sm font-semibold text-emerald-800 underline focus-visible:outline-2 focus-visible:outline-emerald-700">
+              Cập nhật số điện thoại trong Hồ sơ
+            </Link>}
             <button
               type="button"
               onClick={handleConfirm}

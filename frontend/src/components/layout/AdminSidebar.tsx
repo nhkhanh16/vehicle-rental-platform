@@ -32,13 +32,12 @@ export default function AdminSidebar() {
   const visibleItems = menuItems.filter((item) => !item.adminOnly || user?.role === "ADMIN");
 
   return (
-    <aside className="flex w-full flex-col border-b border-zinc-200 bg-white md:w-60 md:shrink-0 md:border-r md:border-b-0">
-      <div className="border-b border-zinc-200 px-5 py-4">
-        <p className="text-sm font-semibold text-zinc-900">Quản trị hệ thống</p>
-        <p className="mt-0.5 text-xs text-zinc-500">Vehicle Rental</p>
+    <aside className="flex w-full min-w-0 flex-col border-b border-emerald-200/70 bg-[#f9fdfb] md:w-60 md:shrink-0 md:border-r md:border-b-0">
+      <div className="border-b border-emerald-200/70 bg-linear-to-r from-emerald-100/80 to-emerald-50 px-5 py-4">
+        <p className="text-lg font-bold tracking-tight text-emerald-950">GoRide <span className="text-sm font-medium text-emerald-800">Admin</span></p>
       </div>
 
-      <nav className="flex flex-1 flex-row gap-1 overflow-x-auto p-3 md:flex-col">
+      <nav aria-label="Điều hướng quản trị" className="flex flex-1 flex-row gap-1 overflow-x-auto p-3 md:flex-col">
         {visibleItems.map((item) => {
           const Icon = item.icon;
           const isActive = pathname === item.href;
@@ -47,31 +46,31 @@ export default function AdminSidebar() {
               key={item.href}
               href={item.href}
               aria-current={isActive ? "page" : undefined}
-              className={`flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+              className={`flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-emerald-700 ${
                 isActive
-                  ? "bg-zinc-900 text-white"
-                  : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                  ? "bg-emerald-700 text-white"
+                  : "text-slate-700 hover:bg-emerald-100/70 hover:text-emerald-950"
               }`}
             >
-              <Icon className="h-4 w-4" />
+              <Icon className="h-4 w-4" aria-hidden="true" />
               <span>{item.label}</span>
             </Link>
           );
         })}
       </nav>
 
-      <div className="border-t border-zinc-200 p-3">
+      <div className="border-t border-emerald-200/70 p-3">
         <Link
           href="/"
-          className="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+          className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-emerald-100/70 hover:text-emerald-950 focus-visible:outline-2 focus-visible:outline-emerald-700"
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           <span>Về trang chủ</span>
         </Link>
         <LogoutButton
           showLabel
           redirectTo="/admin/login"
-          className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-60"
+          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-emerald-100/70 hover:text-emerald-950 focus-visible:outline-2 focus-visible:outline-emerald-700 disabled:opacity-60"
         />
       </div>
     </aside>

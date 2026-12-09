@@ -14,6 +14,7 @@ public record UserResponse(
         String phone,
         String fullName,
         String avatarUrl,
+        String deliveryAddress,
         AuthProvider authProvider,
         UserRole role,
         List<UserRole> roles,
@@ -22,6 +23,14 @@ public record UserResponse(
         LocalDateTime createdAt
 ) {
     public static UserResponse fromEntity(User user) {
+        return fromEntity(user, null);
+    }
+
+    public static UserResponse fromProfile(User user) {
+        return fromEntity(user, user.getDeliveryAddress());
+    }
+
+    private static UserResponse fromEntity(User user, String deliveryAddress) {
         List<UserRole> assignedRoles = user.getRoles().stream()
                 .map(role -> UserRole.valueOf(role.getName()))
                 .toList();
@@ -31,6 +40,7 @@ public record UserResponse(
                 user.getPhone(),
                 user.getFullName(),
                 user.getAvatarUrl(),
+                deliveryAddress,
                 user.getAuthProvider(),
                 user.getRole(),
                 assignedRoles,

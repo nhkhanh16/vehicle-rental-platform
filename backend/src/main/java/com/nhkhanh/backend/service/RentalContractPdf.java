@@ -7,6 +7,7 @@ import com.nhkhanh.backend.entity.PaymentTransaction;
 import com.nhkhanh.backend.entity.RentalContract;
 import com.nhkhanh.backend.entity.TransmissionType;
 import com.nhkhanh.backend.entity.UserDocument;
+import com.nhkhanh.backend.entity.UserRole;
 import com.nhkhanh.backend.entity.VerificationStatus;
 import com.nhkhanh.backend.repository.PaymentTransactionRepository;
 import com.nhkhanh.backend.repository.UserDocumentRepository;
@@ -49,14 +50,18 @@ class RentalContractPdf {
         }
     }
 
-    byte[] generate(RentalContract contract) {
+    byte[] generate(RentalContract contract, UserRole viewer) {
         var booking = contract.getBooking();
         var vehicle = booking.getVehicle();
         var model = vehicle.getCarModel();
         var host = vehicle.getHost();
         var renter = booking.getRenter();
         boolean delivery = booking.getDeliveryType() == DeliveryType.DELIVERY;
-        boolean fullPhones = contract.canSharePhoneNumbers();
+        boolean fullPhones = contract.canSharePhoneNumbers()
+                || (contract.getStatus() == RentalContract.Status.SIGNED && booking.getStatus() == BookingStatus.COMPLETED);
+        boolean hostReviewing = viewer == UserRole.HOST && booking.getStatus() == BookingStatus.CONFIRMED
+                && contract.getStatus() != RentalContract.Status.VOIDED;
+        boolean fullRenterDocuments = viewer == UserRole.RENTER || hostReviewing || fullPhones;
         var deposit = payments.findFirstByBookingIdAndTypeAndStatusOrderByIdDesc(
                 booking.getId(), PaymentTransaction.Type.RESERVATION_PAYMENT, PaymentTransaction.Status.COMPLETED);
 
@@ -66,13 +71,13 @@ class RentalContractPdf {
         parameters.put("contractStatusStr", status(contract));
         parameters.put("createdDateStr", DATE.format(contract.getCreatedAt()));
         parameters.put("hostFullName", host.getFullName());
-        parameters.put("hostIdNumber", documentNumber(host.getId(), DocumentType.CITIZEN_ID));
+        parameters.put("hostIdNumber", documentNumber(host.getId(), DocumentType.CITIZEN_ID, viewer == UserRole.HOST || fullPhones));
         parameters.put("hostPhone", phone(host.getPhone(), fullPhones));
         parameters.put("renterFullName", renter.getFullName());
-        parameters.put("renterIdNumber", documentNumber(renter.getId(), DocumentType.CITIZEN_ID));
-        parameters.put("renterLicenseNumber", documentNumber(renter.getId(), DocumentType.DRIVER_LICENSE));
-        parameters.put("renterLicenseClass", "Chưa lưu trong hồ sơ");
+        parameters.put("renterIdNumber", documentNumber(renter.getId(), DocumentType.CITIZEN_ID, fullRenterDocuments));
+        parameters.put("renterLicenseNumber", documentNumber(renter.getId(), DocumentType.DRIVER_LICENSE, fullRenterDocuments));
         parameters.put("renterPhone", phone(renter.getPhone(), fullPhones));
+        parameters.put("contactNote", fullPhones ? "" : "\nSố điện thoại đầy đủ được hiển thị trong bản hợp đồng đã được hai bên đồng ý.\n");
         parameters.put("vehicleName", model.getBrandName() + " " + model.getModelName());
         parameters.put("licensePlate", vehicle.getLicensePlate());
         parameters.put("manufactureYear", String.valueOf(vehicle.getManufactureYear()));
@@ -139,13 +144,14 @@ class RentalContractPdf {
         return contract.getCollateralNote() == null ? type : type + "\n" + contract.getCollateralNote();
     }
 
-    private String documentNumber(Long userId, DocumentType type) {
+    private String documentNumber(Long userId, DocumentType type, boolean full) {
         return documents.findAllByUserIdAndDocTypeOrderByCreatedAtDescIdDesc(userId, type).stream()
                 .filter(document -> document.getVerificationStatus() == VerificationStatus.APPROVED)
                 .findFirst()
                 .map(UserDocument::getDocNumber)
-                .map(number -> mask(number, 0, 4))
-                .orElse(NOT_AVAILABLE);
+                .filter(number -> !number.isBlank())
+                .map(number -> full ? number : mask(number, 0, 4))
+                .orElse("Chưa có giấy tờ đã duyệt");
     }
 
     private String phone(String number, boolean full) {
