@@ -7,6 +7,7 @@ const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/
 const NO_STORE = { "Cache-Control": "no-store" };
 const VEHICLE_IMAGE_PATH = /^vehicles\/images\/[a-f0-9]{32}\.(?:jpg|png)$/;
 const HOST_VEHICLE_FORM_PATH = /^host\/vehicles(?:\/[1-9]\d*)?$/;
+const CONTRACT_PDF_PATH = /^bookings\/[1-9]\d*\/contract\/pdf$/;
 
 function errorResponse(message: string, status: number) {
   return NextResponse.json({ message }, { status, headers: NO_STORE });
@@ -39,6 +40,7 @@ function isAllowed(path: string, method: string) {
         "notifications",
       ].includes(path) ||
         VEHICLE_IMAGE_PATH.test(path) ||
+        CONTRACT_PDF_PATH.test(path) ||
         new RegExp(`^(?:vehicles/${id}(?:/availability|/reviews)?|host/vehicles/${id}(?:/availability-blocks)?|admin/vehicles/${id}|bookings/${id}(?:/contract|/handovers|/review)?|host/bookings/${id}|kyc-documents/${id}/images/(?:front|back))$`).test(path);
     case "PATCH":
       return new RegExp(`^(?:admin/users/${id}/status|admin/kyc-documents/${id}/review|admin/vehicles/${id}/review|host/vehicles/${id}/status|notifications/${id}/read|notifications/read-all)$`).test(path);
@@ -102,7 +104,8 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
     return response;
   }
 
-  const headers = new Headers({ Accept: "application/json" });
+  const isContractPdf = method === "GET" && CONTRACT_PDF_PATH.test(path);
+  const headers = new Headers({ Accept: isContractPdf ? "application/pdf, application/json" : "application/json" });
   const isVehicleImage = method === "GET" && VEHICLE_IMAGE_PATH.test(path);
   const publicGet = method === "GET" && (
     isVehicleImage ||
@@ -165,6 +168,11 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
     const responseHeaders = new Headers(NO_STORE);
     const contentType = upstream.headers.get("content-type");
     if (contentType) responseHeaders.set("Content-Type", contentType);
+    if (isContractPdf && upstream.ok) {
+      const disposition = upstream.headers.get("content-disposition");
+      if (disposition) responseHeaders.set("Content-Disposition", disposition);
+      responseHeaders.set("X-Content-Type-Options", "nosniff");
+    }
     if (isVehicleImage) responseHeaders.set("X-Content-Type-Options", "nosniff");
     return new NextResponse(upstream.body, { status: upstream.status, headers: responseHeaders });
   } catch (error) {

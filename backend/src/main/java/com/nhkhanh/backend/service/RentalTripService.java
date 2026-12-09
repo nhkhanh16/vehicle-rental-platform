@@ -40,11 +40,19 @@ public class RentalTripService {
     private final VehicleRepository vehicles;
     private final VehicleAvailabilityBlockRepository blocks;
     private final NotificationService notifications;
+    private final RentalContractPdf contractPdf;
 
     @Transactional(readOnly = true)
     public RentalContractResponse getContract(Long bookingId, User user) {
-        participant(bookings.findById(bookingId).orElseThrow(() -> bookingNotFound(bookingId)), user);
-        return RentalContractResponse.fromEntity(findContract(bookingId));
+        UserRole role = participant(bookings.findById(bookingId).orElseThrow(() -> bookingNotFound(bookingId)), user);
+        return RentalContractResponse.fromEntity(findContract(bookingId), role);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] exportContract(Long bookingId, User user) {
+        var booking = bookings.findById(bookingId).orElseThrow(() -> bookingNotFound(bookingId));
+        participant(booking, user);
+        return contractPdf.generate(findContract(bookingId));
     }
 
     @Transactional
@@ -55,7 +63,7 @@ public class RentalTripService {
         RentalContract existing = contracts.findByBookingId(bookingId).orElse(null);
         if (existing != null) {
             if (existing.getCollateralType() == request.collateralType() && Objects.equals(existing.getCollateralNote(), note)) {
-                return RentalContractResponse.fromEntity(existing);
+                return RentalContractResponse.fromEntity(existing, UserRole.HOST);
             }
             throw new BookingConflictException("This booking already has a contract");
         }
@@ -65,7 +73,7 @@ public class RentalTripService {
         notifications.create(booking.getRenter(), "CONTRACT_CREATED", "Hợp đồng thuê xe đã sẵn sàng",
                 "Chủ xe đã tạo hợp đồng cho chuyến đi " + booking.getBookingCode() + ".",
                 "BOOKING", booking.getId());
-        return RentalContractResponse.fromEntity(contract);
+        return RentalContractResponse.fromEntity(contract, UserRole.HOST);
     }
 
     @Transactional
@@ -77,18 +85,18 @@ public class RentalTripService {
             throw new BookingConflictException("This contract has been voided");
         }
         boolean alreadySigned = role == UserRole.HOST ? contract.getHostConfirmedAt() != null : contract.getRenterConfirmedAt() != null;
-        if (alreadySigned) return RentalContractResponse.fromEntity(contract);
+        if (alreadySigned) return RentalContractResponse.fromEntity(contract, role);
 
         requireStatus(booking, BookingStatus.CONFIRMED, "Only a confirmed booking can be signed");
         LocalDateTime now = BookingService.now();
         if (role == UserRole.HOST) contract.confirmByHost(now);
         else contract.confirmByRenter(now);
         User recipient = role == UserRole.HOST ? booking.getRenter() : booking.getVehicle().getHost();
-        notifications.create(recipient, "CONTRACT_SIGNED", "Hợp đồng vừa được ký",
-                (role == UserRole.HOST ? "Chủ xe" : "Khách thuê") + " đã ký hợp đồng chuyến đi "
+        notifications.create(recipient, "CONTRACT_SIGNED", "Đã có xác nhận hợp đồng",
+                (role == UserRole.HOST ? "Chủ xe" : "Khách thuê") + " đã đồng ý hợp đồng chuyến đi "
                         + booking.getBookingCode() + ".",
                 "BOOKING", booking.getId());
-        return RentalContractResponse.fromEntity(contract);
+        return RentalContractResponse.fromEntity(contract, role);
     }
 
     @Transactional(readOnly = true)

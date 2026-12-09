@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense, useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, FileDown, Phone } from "lucide-react";
 import SignInRequired from "@/components/auth/SignInRequired";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
@@ -22,6 +22,7 @@ import {
 
 const inputClass = "w-full rounded-xl border border-slate-300 px-3 py-2 text-sm";
 const buttonClass = "rounded-xl bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50";
+const contractButtonClass = "min-h-11 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-50";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
@@ -108,8 +109,12 @@ function BookingManager({ user, detail }: { user: User; detail: BookingDetail })
   const statusMeta = BOOKING_STATUS_META[booking.status];
   const nextHandover = getHandoverType(booking, contract);
   const pendingHandover = handovers.find((record) => record.handoverType === nextHandover);
-  const canSign = booking.status === "CONFIRMED" && contract &&
+  const canAgree = booking.status === "CONFIRMED" && contract && contract.status !== "VOIDED" &&
     !(role === "HOST" ? contract.hostConfirmedAt : contract.renterConfirmedAt);
+  const canSeeContact = contract?.status === "SIGNED" &&
+    (booking.status === "CONFIRMED" || booking.status === "IN_PROGRESS");
+  const counterpartPhone = canSeeContact ? contract.counterpartPhone : undefined;
+  const counterpartLabel = role === "HOST" ? "khách thuê" : "chủ xe";
 
   async function run(action: () => Promise<unknown>, message: string) {
     if (updating) return;
@@ -169,6 +174,22 @@ function BookingManager({ user, detail }: { user: User; detail: BookingDetail })
             <h1 className="text-xl font-bold text-slate-900">{booking.vehicleTitle}</h1>
             <p className="mt-1 text-sm text-slate-600">{formatDateTime(booking.pickupTime)} → {formatDateTime(booking.returnTime)}</p>
             <p className="mt-1 text-sm text-slate-600">{booking.licensePlate ? `Biển số ${booking.licensePlate} · ` : ""}{role === "HOST" ? booking.renterName : booking.hostName}</p>
+            {counterpartPhone && (
+              <a href={`tel:${counterpartPhone}`}
+                aria-label={`Gọi ${counterpartLabel} theo số ${counterpartPhone}`}
+                className="mt-1 inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">
+                <Phone className="h-4 w-4" aria-hidden="true" />
+                Gọi {counterpartLabel} · {counterpartPhone}
+              </a>
+            )}
+            {booking.status === "CONFIRMED" && !canSeeContact && contract?.status !== "VOIDED" && (
+              <p id="contract-phone-notice" className="mt-1 text-sm text-slate-600">
+                Số điện thoại sẽ được hiển thị sau khi cả hai bên đồng ý hợp đồng.
+              </p>
+            )}
+            {canSeeContact && !counterpartPhone && (
+              <p className="mt-1 text-sm text-slate-600">{role === "HOST" ? "Khách thuê" : "Chủ xe"} chưa có số điện thoại.</p>
+            )}
             {booking.deliveryAddress && <p className="mt-1 text-sm text-slate-600">Giao xe tại {booking.deliveryAddress}</p>}
             {booking.pickupAddress && <p className="mt-1 text-sm text-slate-600">Địa chỉ nhận xe: {booking.pickupAddress}</p>}
           </div>
@@ -227,14 +248,23 @@ function BookingManager({ user, detail }: { user: User; detail: BookingDetail })
           <p className="text-sm text-slate-700">{contract.contractCode} · {CONTRACT_STATUS_LABELS[contract.status]}</p>
           <p className="text-sm text-slate-600">{contract.collateralNote}</p>
           <ul className="space-y-1 text-sm text-slate-700">
-            <li>Chủ xe {contract.hostConfirmedAt ? "đã ký" : "chưa ký"}</li>
-            <li>Khách thuê {contract.renterConfirmedAt ? "đã ký" : "chưa ký"}</li>
+            <li>Chủ xe {contract.hostConfirmedAt ? "đã đồng ý" : "chưa đồng ý"}</li>
+            <li>Khách thuê {contract.renterConfirmedAt ? "đã đồng ý" : "chưa đồng ý"}</li>
           </ul>
-          {canSign && <button type="button" disabled={updating} className={buttonClass}
-            onClick={() => run(() => signContract(booking.id, user), "Đã xác nhận hợp đồng.")}>Ký hợp đồng</button>}
+          <div className="flex flex-wrap gap-2">
+            {canAgree && <button type="button" disabled={updating} className={contractButtonClass}
+              aria-describedby="contract-phone-notice"
+              onClick={() => run(() => signContract(booking.id, user), "Bạn đã đồng ý hợp đồng.")}>Đồng ý hợp đồng</button>}
+            {!DEMO_MODE && (
+              <a href={`/api/backend/bookings/${booking.id}/contract/pdf`}
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-200 bg-white px-4 text-sm font-semibold text-emerald-800 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">
+                <FileDown className="h-4 w-4" aria-hidden="true" /> Tải hợp đồng PDF
+              </a>
+            )}
+          </div>
         </Section>}
         {!contract && booking.status === "CONFIRMED" && role === "HOST" && <Section title="Hợp đồng thuê xe">
-          <p className="text-sm text-slate-600">Tạo hợp đồng để hai bên ký trước khi giao nhận xe.</p>
+          <p className="text-sm text-slate-600">Tạo hợp đồng để hai bên xem và đồng ý trước khi giao nhận xe.</p>
           <button type="button" disabled={updating} className={buttonClass}
             onClick={() => run(() => createContract(booking.id, user, "MOTORBIKE_AND_REG", "Xe máy và đăng ký xe hoặc tiền mặt theo thỏa thuận."), "Đã tạo hợp đồng.")}>
             Tạo hợp đồng
@@ -242,7 +272,7 @@ function BookingManager({ user, detail }: { user: User; detail: BookingDetail })
         </Section>}
 
         <Section title="Biên bản giao nhận">
-          {!handovers.length && !nextHandover && <p className="text-sm text-slate-600">Biên bản có thể lập sau khi hai bên ký hợp đồng.</p>}
+          {!handovers.length && !nextHandover && <p className="text-sm text-slate-600">Chủ xe có thể lập biên bản sau khi hai bên đồng ý hợp đồng.</p>}
           {handovers.map((record) => (
             <div key={record.id} className="space-y-1 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
               <p className="font-semibold">{record.handoverType === "CHECK_IN" ? "Giao xe" : "Trả xe"}</p>
@@ -264,7 +294,9 @@ function BookingManager({ user, detail }: { user: User; detail: BookingDetail })
                 <label className="text-sm">Nhiên liệu (%)<input className={inputClass} name="fuel" type="number" min={0} max={100} required /></label>
               </div>
               <label className="block text-sm">Tình trạng xe<textarea className={inputClass} name="notes" rows={2} maxLength={500} /></label>
-              <button type="submit" className={buttonClass} disabled={updating}>Lập biên bản {nextHandover === "CHECK_IN" ? "giao xe" : "trả xe"}</button>
+              <button type="submit" className={buttonClass} disabled={updating}>
+                {nextHandover === "CHECK_IN" ? "Xác nhận đã giao" : "Xác nhận đã trả"}
+              </button>
             </form>
           ) : <p className="text-sm text-slate-600">Chờ chủ xe lập biên bản.</p>)}
         </Section>

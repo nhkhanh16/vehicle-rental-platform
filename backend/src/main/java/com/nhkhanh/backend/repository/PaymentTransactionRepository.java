@@ -22,6 +22,8 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
     boolean existsByBookingIdAndTypeAndStatus(
             Long bookingId, PaymentTransaction.Type type, PaymentTransaction.Status status);
 
+    long countByTypeAndStatus(PaymentTransaction.Type type, PaymentTransaction.Status status);
+
     boolean existsByIdempotencyKey(String idempotencyKey);
 
     List<PaymentTransaction> findAllByBookingIdAndStatus(Long bookingId, PaymentTransaction.Status status);

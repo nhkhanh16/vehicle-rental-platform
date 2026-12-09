@@ -8,6 +8,7 @@ import type {
 } from "@/types/rental";
 import { DAY_MS, rentalPeriodError, rentalTime, vietnamInputTime } from "@/utils/rentalTime";
 import { DEMO_MODE } from "./demoMode";
+import { listDemoUsers } from "./demoAccounts";
 import { ApiError, apiRequest } from "./apiClient";
 import { loadFromStorage, saveToStorage, withMockStorageLock } from "./storage";
 import { getAllVehicles } from "./vehicleService";
@@ -240,9 +241,10 @@ interface BookingApiDto {
   deliveryLng?: number | null;
 }
 
-interface ContractApiDto extends Omit<RentalContract, "hostConfirmedAt" | "renterConfirmedAt"> {
+interface ContractApiDto extends Omit<RentalContract, "hostConfirmedAt" | "renterConfirmedAt" | "counterpartPhone"> {
   hostConfirmedAt?: string | null;
   renterConfirmedAt?: string | null;
+  counterpartPhone?: string | null;
 }
 
 interface HandoverApiDto extends Omit<HandoverRecord, "handoverType" | "hostConfirmedAt" | "renterConfirmedAt"> {
@@ -291,6 +293,7 @@ function mapContract(dto: ContractApiDto): RentalContract {
     ...dto,
     hostConfirmedAt: dto.hostConfirmedAt ?? undefined,
     renterConfirmedAt: dto.renterConfirmedAt ?? undefined,
+    counterpartPhone: dto.counterpartPhone ?? undefined,
   };
 }
 
@@ -580,10 +583,17 @@ export async function getBookingDetails(id: number, user: User, signal?: AbortSi
 
   const state = rentalState();
   const booking = state.bookings.find((entry) => entry.id === id);
-  if (!booking || !getBookingRole(booking, user)) return null;
+  if (!booking) return null;
+  const role = getBookingRole(booking, user);
+  if (!role) return null;
+  const contract = state.contracts.find((entry) => entry.bookingId === id);
+  const contactAllowed = contract?.status === "SIGNED" &&
+    (booking.status === "CONFIRMED" || booking.status === "IN_PROGRESS");
+  const counterpartId = role === "HOST" ? booking.renterId : booking.hostId;
+  const counterpartPhone = contactAllowed ? listDemoUsers().find((entry) => entry.id === counterpartId)?.phone : null;
   return {
     booking,
-    contract: state.contracts.find((entry) => entry.bookingId === id),
+    contract: contract ? { ...contract, counterpartPhone: counterpartPhone ?? undefined } : undefined,
     handovers: state.handovers.filter((entry) => entry.bookingId === id),
     review: state.reviews.find((entry) => entry.bookingId === id && entry.vehicleId === booking.vehicleId),
   };
@@ -671,6 +681,11 @@ export interface AdminPaymentSummary {
   totalOutflowCompleted: number;
   totalOutflowPending: number;
   netRevenue: number;
+  recordedRefunds: number;
+  recordedHostPayouts: number;
+  unrequestedPayoutAmount: number;
+  unrequestedPayoutCount: number;
+  pendingPayoutCount: number;
 }
 
 export interface AdminTransactionItem {
@@ -773,7 +788,7 @@ export async function signContract(id: number, user: User): Promise<void> {
     const renterConfirmedAt = role === "RENTER" ? now : contract.renterConfirmedAt;
     state.contracts[index] = { ...contract, hostConfirmedAt, renterConfirmedAt,
       status: hostConfirmedAt && renterConfirmedAt ? "SIGNED" : hostConfirmedAt ? "HOST_CONFIRMED" : "DRAFT" };
-    notify(state, role === "HOST" ? booking.renterId : booking.hostId, booking, "CONTRACT", "Đối tác đã ký hợp đồng");
+    notify(state, role === "HOST" ? booking.renterId : booking.hostId, booking, "CONTRACT", "Đối tác đã đồng ý hợp đồng");
   });
 }
 

@@ -19,8 +19,8 @@ export default function AdminLayoutShell({
     <AdminAccess>
       <div className="flex min-h-screen flex-col bg-zinc-50 md:flex-row">
         <AdminSidebar />
-        <main className="flex-1 p-5 md:p-8">
-          <div className="mx-auto max-w-5xl">{children}</div>
+        <main className="min-w-0 flex-1 p-4 sm:p-5 md:p-8">
+          <div className="mx-auto max-w-6xl">{children}</div>
         </main>
       </div>
     </AdminAccess>

@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jasperReport name="GoRideRentalContract" pageWidth="595" pageHeight="842"
+              columnWidth="507" leftMargin="44" rightMargin="44" topMargin="36" bottomMargin="32">
+    <style name="Body" fontName="DejaVu Sans" fontSize="10" forecolor="#233B36"/>
+    <style name="Strong" fontName="DejaVu Sans" fontSize="10" bold="true" forecolor="#203932"/>
+    <style name="Heading" fontName="DejaVu Sans" fontSize="11" bold="true" forecolor="#13644F"/>
+    <style name="Title" fontName="DejaVu Sans" fontSize="19" bold="true" forecolor="#12372D"/>
+    <parameter name="contractNumber" class="java.lang.String"/>
+    <parameter name="bookingCode" class="java.lang.String"/>
+    <parameter name="createdDateStr" class="java.lang.String"/>
+    <parameter name="contractStatusStr" class="java.lang.String"/>
+    <parameter name="hostFullName" class="java.lang.String"/>
+    <parameter name="hostIdNumber" class="java.lang.String"/>
+    <parameter name="hostPhone" class="java.lang.String"/>
+    <parameter name="renterFullName" class="java.lang.String"/>
+    <parameter name="renterIdNumber" class="java.lang.String"/>
+    <parameter name="renterLicenseNumber" class="java.lang.String"/>
+    <parameter name="renterLicenseClass" class="java.lang.String"/>
+    <parameter name="renterPhone" class="java.lang.String"/>
+    <parameter name="vehicleName" class="java.lang.String"/>
+    <parameter name="licensePlate" class="java.lang.String"/>
+    <parameter name="manufactureYear" class="java.lang.String"/>
+    <parameter name="seatCountStr" class="java.lang.String"/>
+    <parameter name="transmissionStr" class="java.lang.String"/>
+    <parameter name="fuelTypeStr" class="java.lang.String"/>
+    <parameter name="pickupTimeStr" class="java.lang.String"/>
+    <parameter name="returnTimeStr" class="java.lang.String"/>
+    <parameter name="rentalDurationStr" class="java.lang.String"/>
+    <parameter name="handoverLocation" class="java.lang.String"/>
+    <parameter name="rentalFeeStr" class="java.lang.String"/>
+    <parameter name="deliveryFeeStr" class="java.lang.String"/>
+    <parameter name="totalAmountStr" class="java.lang.String"/>
+    <parameter name="depositPercentStr" class="java.lang.String"/>
+    <parameter name="depositAmountStr" class="java.lang.String"/>
+    <parameter name="remainingAmountStr" class="java.lang.String"/>
+    <parameter name="depositTxCode" class="java.lang.String"/>
+    <parameter name="hostAgreedAtStr" class="java.lang.String"/>
+    <parameter name="renterAgreedAtStr" class="java.lang.String"/>
+    <parameter name="additionalFees" class="java.lang.String"/>
+    <parameter name="depositStatusStr" class="java.lang.String"/>
+    <parameter name="collateral" class="java.lang.String"/>
+    <parameter name="isHostAgreed" class="java.lang.Boolean"/>
+    <parameter name="isRenterAgreed" class="java.lang.Boolean"/>
+
+    <title height="194">
+        <element kind="staticText" x="0" y="0" width="507" height="20" style="Strong" hTextAlign="Center">
+            <text><![CDATA[CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM]]></text>
+        </element>
+        <element kind="staticText" x="0" y="23" width="507" height="17" style="Body" hTextAlign="Center">
+            <text><![CDATA[Độc lập - Tự do - Hạnh phúc]]></text>
+        </element>
+        <element kind="line" x="207" y="44" width="93" height="1" forecolor="#78A397"/>
+        <element kind="staticText" x="0" y="64" width="507" height="28" style="Title" hTextAlign="Center">
+            <text><![CDATA[HỢP ĐỒNG THUÊ XE Ô TÔ TỰ LÁI]]></text>
+        </element>
+        <element kind="textField" x="0" y="99" width="507" height="18" style="Strong" hTextAlign="Center">
+            <expression><![CDATA["Số: " + $P{contractNumber} + "  |  Mã đặt xe: " + $P{bookingCode}]]></expression>
+        </element>
+        <element kind="textField" x="0" y="124" width="507" height="22" style="Heading" hTextAlign="Center" mode="Opaque" backcolor="#EAF5F0" vTextAlign="Middle">
+            <expression><![CDATA[$P{contractStatusStr}]]></expression>
+        </element>
+        <element kind="textField" x="0" y="158" width="507" height="32" style="Body" textAdjust="StretchHeight">
+            <expression><![CDATA[$P{createdDateStr} + ", thông qua nền tảng kết nối thuê xe tự lái GoRide, chúng tôi gồm có:"]]></expression>
+        </element>
+    </title>
+
+    <detail>
+        <band height="113" splitType="Stretch">
+            <element kind="staticText" x="0" y="8" width="507" height="20" style="Heading" positionType="Float">
+                <text><![CDATA[ĐIỀU 1. THÔNG TIN CÁC BÊN THAM GIA]]></text>
+            </element>
+            <element kind="textField" x="0" y="32" width="507" height="20" style="Body" textAdjust="StretchHeight" positionType="Float">
+                <expression><![CDATA["1. Bên cho thuê (Bên A - Chủ xe)\nHọ và tên: " + $P{hostFullName} + "\nSố CCCD/CMND: " + $P{hostIdNumber} + "  |  Số điện thoại: " + $P{hostPhone} + "\n\n2. Bên thuê (Bên B - Khách thuê)\nHọ và tên: " + $P{renterFullName} + "\nSố CCCD/CMND: " + $P{renterIdNumber} + "  |  Số điện thoại: " + $P{renterPhone} + "\nGiấy phép lái xe số: " + $P{renterLicenseNumber} + "  |  Hạng: " + $P{renterLicenseClass} + "\n\nGoRide hiển thị số điện thoại đầy đủ khi cả hai bên đã đồng ý và đơn đang ở trạng thái đã xác nhận hoặc đang thuê. Số giấy tờ được che một phần trên bản PDF.\n\n3. GoRide cung cấp nền tảng kết nối, quản lý tiền cọc và lưu thông tin giao dịch."]]></expression>
+            </element>
+            <element kind="staticText" x="0" y="60" width="507" height="20" style="Heading" positionType="Float">
+                <text><![CDATA[ĐIỀU 2. XE CHO THUÊ VÀ GIẤY TỜ KÈM THEO]]></text>
+            </element>
+            <element kind="textField" x="0" y="84" width="507" height="20" style="Body" textAdjust="StretchHeight" positionType="Float">
+                <expression><![CDATA["1. Nhãn hiệu / mẫu xe: " + $P{vehicleName} + "  |  Biển kiểm soát: " + $P{licensePlate} + "\nNăm sản xuất: " + $P{manufactureYear} + "  |  Số chỗ: " + $P{seatCountStr} + "  |  Hộp số: " + $P{transmissionStr} + "  |  Nhiên liệu: " + $P{fuelTypeStr} + "\n\n2. Khi giao xe, hai bên kiểm tra giấy đăng ký xe, giấy chứng nhận kiểm định, bảo hiểm trách nhiệm dân sự và dụng cụ kèm xe theo thực tế bàn giao."]]></expression>
+            </element>
+        </band>
+        <band height="113" splitType="Stretch">
+            <element kind="staticText" x="0" y="8" width="507" height="20" style="Heading" positionType="Float">
+                <text><![CDATA[ĐIỀU 3. THỜI HẠN THUÊ VÀ ĐỊA ĐIỂM BÀN GIAO]]></text>
+            </element>
+            <element kind="textField" x="0" y="32" width="507" height="20" style="Body" textAdjust="StretchHeight" positionType="Float">
+                <expression><![CDATA["1. Thời gian nhận xe: " + $P{pickupTimeStr} + "\n2. Thời gian trả xe dự kiến: " + $P{returnTimeStr} + "\n3. Thời lượng theo lịch: " + $P{rentalDurationStr} + "\n4. Địa điểm giao nhận theo đơn: " + $P{handoverLocation}]]></expression>
+            </element>
+            <element kind="staticText" x="0" y="60" width="507" height="20" style="Heading" positionType="Float">
+                <text><![CDATA[ĐIỀU 4. GIÁ THUÊ, ĐẶT CỌC VÀ THANH TOÁN]]></text>
+            </element>
+            <element kind="textField" x="0" y="84" width="507" height="20" style="Body" textAdjust="StretchHeight" positionType="Float">
+                <expression><![CDATA["1. Tiền thuê: " + $P{rentalFeeStr} + "\nPhí giao xe: " + $P{deliveryFeeStr} + $P{additionalFees} + "\nTổng giá trị hợp đồng: " + $P{totalAmountStr} + "\n\n2. Tiền cọc giữ chỗ theo đơn (" + $P{depositPercentStr} + "): " + $P{depositAmountStr} + "\n" + $P{depositStatusStr} + " Mã tham chiếu: " + $P{depositTxCode} + ".\n\n3. Phần còn lại: " + $P{remainingAmountStr} + ". Bên B thanh toán trực tiếp cho Bên A khi hai bên kiểm tra và xác nhận giao nhận xe.\n\n4. Tài sản bảo đảm: " + $P{collateral}]]></expression>
+            </element>
+        </band>
+        <band height="113" splitType="Stretch">
+            <element kind="staticText" x="0" y="8" width="507" height="20" style="Heading" positionType="Float">
+                <text><![CDATA[ĐIỀU 5. QUYỀN, NGHĨA VỤ VÀ TRÁCH NHIỆM PHẠT NGUỘI]]></text>
+            </element>
+            <element kind="textField" x="0" y="32" width="507" height="20" style="Body" textAdjust="StretchHeight" positionType="Float">
+                <expression><![CDATA["1. Bên A bàn giao xe đúng thời gian, địa điểm đã thỏa thuận, bảo đảm tình trạng xe và giấy tờ kèm theo. Nếu cần hủy, Bên A thực hiện theo Điều 6.\n\n2. Bên B sử dụng xe đúng mục đích thuê, chấp hành quy định giao thông và không dùng xe để chở hàng cấm, đua xe, cầm cố hoặc cho bên thứ ba thuê lại.\n\n3. Hai bên đối chiếu thời gian bàn giao để xử lý các vi phạm và khoản phạt phát sinh trong thời gian thuê. Bên B hoàn trả xe đúng hạn, kiểm tra lại tình trạng xe và mức nhiên liệu hoặc pin theo biên bản giao nhận."]]></expression>
+            </element>
+            <element kind="staticText" x="0" y="60" width="507" height="20" style="Heading" positionType="Float">
+                <text><![CDATA[ĐIỀU 6. HỦY CHUYẾN VÀ GIẢI QUYẾT TRANH CHẤP]]></text>
+            </element>
+            <element kind="textField" x="0" y="84" width="507" height="20" style="Body" textAdjust="StretchHeight" positionType="Float">
+                <expression><![CDATA["1. Khi đơn đã xác nhận và khách chưa xác nhận nhận xe, Bên A hoặc Bên B có thể hủy. Nếu Bên A hủy, GoRide ghi nhận hoàn toàn bộ tiền đã cọc. Nếu Bên B hủy, GoRide ghi nhận hoàn toàn bộ tiền đã cọc khi thời gian còn lại tính theo phút trọn vẹn từ 24 giờ 1 phút trở lên. Hủy muộn hơn mốc này thì giữ lại tiền cọc.\n\n2. Trạng thái hoàn cọc trên GoRide phản ánh bản ghi trong hệ thống. Hai bên dùng mã đơn và mã giao dịch để đối soát khoản hoàn.\n\n3. Khi có phát sinh, đối chiếu số công-tơ-mét, mức nhiên liệu, ghi chú tình trạng xe trong biên bản giao nhận và hình ảnh nếu hai bên có lưu kèm."]]></expression>
+            </element>
+        </band>
+    </detail>
+
+    <pageFooter height="22">
+        <element kind="line" x="0" y="0" width="507" height="1" forecolor="#C9DDD5"/>
+        <element kind="textField" x="0" y="6" width="367" height="15" style="Body" fontSize="8.5">
+            <expression><![CDATA["GoRide  |  " + $P{contractNumber}]]></expression>
+        </element>
+        <element kind="textField" x="387" y="6" width="120" height="15" style="Body" fontSize="8.5" hTextAlign="Right">
+            <expression><![CDATA["Trang " + $V{PAGE_NUMBER}]]></expression>
+        </element>
+    </pageFooter>
+
+    <summary height="178" splitType="Prevent">
+        <element kind="staticText" x="0" y="8" width="507" height="20" style="Heading">
+            <text><![CDATA[ĐIỀU 7. HIỆU LỰC VÀ XÁC NHẬN ĐỒNG Ý]]></text>
+        </element>
+        <element kind="staticText" x="0" y="32" width="507" height="44" style="Body">
+            <text><![CDATA[Hai bên xác nhận đã đọc các điều khoản khi bấm Đồng ý hợp đồng trên GoRide. GoRide ghi nhận hợp đồng đã được đồng ý khi có xác nhận của cả hai bên. Thời điểm được hiển thị theo giờ Việt Nam.]]></text>
+        </element>
+        <element kind="rectangle" x="0" y="84" width="507" height="78" mode="Opaque" forecolor="#EAF5F0" backcolor="#EAF5F0"/>
+        <element kind="staticText" x="12" y="96" width="230" height="17" style="Heading">
+            <text><![CDATA[ĐẠI DIỆN BÊN A (CHỦ XE)]]></text>
+        </element>
+        <element kind="staticText" x="266" y="96" width="230" height="17" style="Heading">
+            <text><![CDATA[ĐẠI DIỆN BÊN B (KHÁCH THUÊ)]]></text>
+        </element>
+        <element kind="textField" x="12" y="117" width="230" height="36" style="Body" textAdjust="StretchHeight">
+            <expression><![CDATA[$P{hostFullName} + "\n" + ($P{isHostAgreed} ? "Đã đồng ý lúc " + $P{hostAgreedAtStr} : "Chưa xác nhận đồng ý")]]></expression>
+        </element>
+        <element kind="textField" x="266" y="117" width="230" height="36" style="Body" textAdjust="StretchHeight">
+            <expression><![CDATA[$P{renterFullName} + "\n" + ($P{isRenterAgreed} ? "Đã đồng ý lúc " + $P{renterAgreedAtStr} : "Chưa xác nhận đồng ý")]]></expression>
+        </element>
+    </summary>
+</jasperReport>

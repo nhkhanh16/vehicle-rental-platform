@@ -47,6 +47,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class PaymentService {
     private static final ZoneId VNPAY_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final BigDecimal COMMISSION_RATE = new BigDecimal("0.15");
     private static final DateTimeFormatter VNPAY_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     private final PaymentTransactionRepository payments;
@@ -371,7 +372,7 @@ public class PaymentService {
         return PaymentResponse.fromEntity(payout);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AdminPaymentSummaryResponse getAdminSummary() {
         BigDecimal totalInflow = payments.sumAmountByTypeAndStatus(
                 PaymentTransaction.Type.RESERVATION_PAYMENT, PaymentTransaction.Status.COMPLETED);
@@ -379,16 +380,25 @@ public class PaymentService {
                 List.of(BookingStatus.CONFIRMED, BookingStatus.IN_PROGRESS));
         List<PaymentTransaction.Type> outflowTypes = List.of(
                 PaymentTransaction.Type.RESERVATION_REFUND, PaymentTransaction.Type.HOST_PAYOUT);
-        BigDecimal totalOutflowCompleted = payments.sumAmountByTypeInAndStatus(
-                outflowTypes, PaymentTransaction.Status.COMPLETED);
+        BigDecimal recordedRefunds = payments.sumAmountByTypeAndStatus(
+                PaymentTransaction.Type.RESERVATION_REFUND, PaymentTransaction.Status.COMPLETED);
+        BigDecimal recordedHostPayouts = payments.sumAmountByTypeAndStatus(
+                PaymentTransaction.Type.HOST_PAYOUT, PaymentTransaction.Status.COMPLETED);
+        BigDecimal totalOutflowCompleted = recordedRefunds.add(recordedHostPayouts);
         BigDecimal totalOutflowPending = payments.sumAmountByTypeInAndStatus(
                 outflowTypes, PaymentTransaction.Status.PENDING);
+        var unrequested = bookings.summarizeUnrequestedPayouts(COMMISSION_RATE);
+        long pendingPayoutCount = payments.countByTypeAndStatus(
+                PaymentTransaction.Type.HOST_PAYOUT, PaymentTransaction.Status.PENDING);
         BigDecimal netRevenue = totalInflow
                 .subtract(totalOutflowCompleted)
                 .subtract(totalOutflowPending)
-                .subtract(escrowHeld);
+                .subtract(escrowHeld)
+                .subtract(unrequested.getAmount());
         return new AdminPaymentSummaryResponse(
-                totalInflow, escrowHeld, totalOutflowCompleted, totalOutflowPending, netRevenue);
+                totalInflow, escrowHeld, totalOutflowCompleted, totalOutflowPending, netRevenue,
+                recordedRefunds, recordedHostPayouts, unrequested.getAmount(), unrequested.getBookingCount(),
+                pendingPayoutCount);
     }
 
     @Transactional(readOnly = true)
@@ -528,7 +538,7 @@ public class PaymentService {
 
     private BigDecimal calculatePayoutAmount(Booking booking) {
         BigDecimal commission = booking.getTotalAmount()
-                .multiply(new BigDecimal("0.15"))
+                .multiply(COMMISSION_RATE)
                 .setScale(2, RoundingMode.HALF_UP);
         BigDecimal net = booking.getOnlineHoldAmount().subtract(commission);
         return net.signum() > 0 ? net : BigDecimal.ZERO;

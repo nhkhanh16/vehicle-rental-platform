@@ -121,8 +121,8 @@ export const VERIFICATION_STATUS_META: Record<
 
 export const CONTRACT_STATUS_LABELS: Record<ContractStatus, string> = {
   DRAFT: "Bản nháp",
-  HOST_CONFIRMED: "Chủ xe đã ký",
-  SIGNED: "Hai bên đã ký",
+  HOST_CONFIRMED: "Chủ xe đã đồng ý",
+  SIGNED: "Hai bên đã đồng ý",
   VOIDED: "Đã hủy",
 };
 

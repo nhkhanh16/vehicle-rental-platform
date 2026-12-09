@@ -169,6 +169,7 @@ export interface RentalContract {
   collateralNote?: string;
   hostConfirmedAt?: string;
   renterConfirmedAt?: string;
+  counterpartPhone?: string;
   status: ContractStatus;
 }
 

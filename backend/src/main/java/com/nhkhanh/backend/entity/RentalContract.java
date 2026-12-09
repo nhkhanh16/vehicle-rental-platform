@@ -65,6 +65,11 @@ public class RentalContract {
         updateStatus();
     }
 
+    public boolean canSharePhoneNumbers() {
+        return status == Status.SIGNED
+                && (booking.getStatus() == BookingStatus.CONFIRMED || booking.getStatus() == BookingStatus.IN_PROGRESS);
+    }
+
     private void updateStatus() {
         if (hostConfirmedAt != null) {
             status = renterConfirmedAt != null ? Status.SIGNED : Status.HOST_CONFIRMED;

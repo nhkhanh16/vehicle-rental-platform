@@ -7,6 +7,11 @@ public record AdminPaymentSummaryResponse(
         BigDecimal escrowHeld,
         BigDecimal totalOutflowCompleted,
         BigDecimal totalOutflowPending,
-        BigDecimal netRevenue
+        BigDecimal netRevenue,
+        BigDecimal recordedRefunds,
+        BigDecimal recordedHostPayouts,
+        BigDecimal unrequestedPayoutAmount,
+        long unrequestedPayoutCount,
+        long pendingPayoutCount
 ) {
 }

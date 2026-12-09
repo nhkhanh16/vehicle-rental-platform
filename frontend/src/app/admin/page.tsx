@@ -12,9 +12,10 @@ import {
   Users,
 } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
+import CashFlowOverview from "@/components/admin/CashFlowOverview";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { getAllDocuments } from "@/services/authService";
-import { getPromotions } from "@/services/bookingService";
+import { getAdminPaymentSummary, getPromotions, type AdminPaymentSummary } from "@/services/bookingService";
 import { getAdminUsers } from "@/services/adminUserService";
 import { DEMO_MODE } from "@/services/demoMode";
 import {
@@ -41,6 +42,8 @@ export default function AdminDashboardPage() {
   const [kycError, setKycError] = useState(false);
   const [pendingVehicles, setPendingVehicles] = useState<number | null>(null);
   const [vehiclesError, setVehiclesError] = useState(false);
+  const [cashFlow, setCashFlow] = useState<AdminPaymentSummary | null>(null);
+  const [cashFlowError, setCashFlowError] = useState(false);
   const promoCount = DEMO_MODE ? getPromotions().filter((promo) => promo.isActive).length : null;
 
   useEffect(() => {
@@ -97,6 +100,17 @@ export default function AdminDashboardPage() {
     return () => controller.abort();
   }, [userId, userRole]);
 
+  useEffect(() => {
+    if (!userId || userRole !== "ADMIN" || DEMO_MODE) return;
+    const controller = new AbortController();
+    getAdminPaymentSummary(controller.signal)
+      .then(setCashFlow)
+      .catch(() => {
+        if (!controller.signal.aborted) setCashFlowError(true);
+      });
+    return () => controller.abort();
+  }, [userId, userRole]);
+
   return (
     <div className="space-y-6">
       <div>
@@ -104,9 +118,18 @@ export default function AdminDashboardPage() {
           Tổng quan vận hành
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Theo dõi trạng thái hệ thống và các hạng mục cần kiểm duyệt.
+          Theo dõi dòng tiền, hồ sơ và xe cần kiểm duyệt.
         </p>
       </div>
+
+      {canManage && !DEMO_MODE && (cashFlow ? (
+        <CashFlowOverview summary={cashFlow} href="/admin/payments" />
+      ) : (
+        <p role={cashFlowError ? "alert" : "status"} className="rounded-2xl border border-zinc-200 bg-white p-5 text-sm text-zinc-700">
+          {cashFlowError ? "Không tải được thống kê dòng tiền." : "Đang tải thống kê dòng tiền…"}
+          {cashFlowError && <Link href="/admin/payments" className="ml-2 font-semibold text-emerald-700 underline">Mở sổ giao dịch</Link>}
+        </p>
+      ))}
 
       <div className="rounded-2xl border border-slate-200 bg-white p-5">
         <div className="flex items-center justify-between text-sm text-slate-500">

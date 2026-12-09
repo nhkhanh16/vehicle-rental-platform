@@ -11,7 +11,12 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -28,6 +33,18 @@ public class RentalTripController {
     @GetMapping("/contract")
     public RentalContractResponse getContract(@PathVariable Long bookingId, @AuthenticationPrincipal UserPrincipal principal) {
         return trips.getContract(bookingId, principal.user());
+    }
+
+    @GetMapping(value = "/contract/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<byte[]> downloadContract(
+            @PathVariable Long bookingId, @AuthenticationPrincipal UserPrincipal principal) {
+        byte[] pdf = trips.exportContract(bookingId, principal.user());
+        String disposition = ContentDisposition.attachment().filename("hop-dong-" + bookingId + ".pdf").build().toString();
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition)
+                .cacheControl(CacheControl.noStore())
+                .body(pdf);
     }
 
     @PostMapping("/contract")

@@ -89,6 +89,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/bookings/{bookingId}/reviews").hasRole("RENTER")
                         .requestMatchers("/api/v1/notifications/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/bookings/{bookingId}/contract",
+                                "/api/v1/bookings/{bookingId}/contract/pdf",
                                 "/api/v1/bookings/{bookingId}/handovers").hasAnyRole("RENTER", "HOST")
                         .requestMatchers(HttpMethod.POST, "/api/v1/bookings/{bookingId}/contract/sign").hasAnyRole("RENTER", "HOST")
                         .requestMatchers(HttpMethod.POST, "/api/v1/bookings/{bookingId}/contract",
