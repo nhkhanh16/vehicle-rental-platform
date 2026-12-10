@@ -11,6 +11,8 @@ import com.nhkhanh.backend.entity.DeliveryType;
 import com.nhkhanh.backend.entity.PaymentTransaction;
 import com.nhkhanh.backend.entity.Promotion;
 import com.nhkhanh.backend.entity.User;
+import com.nhkhanh.backend.entity.UserRole;
+import com.nhkhanh.backend.entity.UserStatus;
 import com.nhkhanh.backend.entity.Vehicle;
 import com.nhkhanh.backend.entity.VehicleAvailabilityBlock;
 import com.nhkhanh.backend.entity.VehiclePricingRule;
@@ -19,9 +21,11 @@ import com.nhkhanh.backend.exception.BookingConflictException;
 import com.nhkhanh.backend.exception.ResourceNotFoundException;
 import com.nhkhanh.backend.repository.BookingRepository;
 import com.nhkhanh.backend.repository.PaymentTransactionRepository;
+import com.nhkhanh.backend.repository.UserRepository;
 import com.nhkhanh.backend.repository.VehicleAvailabilityBlockRepository;
 import com.nhkhanh.backend.repository.VehicleRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,6 +59,7 @@ public class BookingService {
 
     private final VehicleRepository vehicles;
     private final BookingRepository bookings;
+    private final UserRepository users;
     private final VehicleAvailabilityBlockRepository blocks;
     private final PaymentTransactionRepository payments;
     private final NotificationService notifications;
@@ -92,7 +97,10 @@ public class BookingService {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public BookingResponse create(User renter, BookingRequest request) {
+    public BookingResponse create(User requestedBy, BookingRequest request) {
+        User renter = users.findLockedById(requestedBy.getId())
+                .filter(user -> user.getRole().canRentVehicles() && user.getStatus() == UserStatus.ACTIVE)
+                .orElseThrow(() -> new AccessDeniedException("Bạn cần tài khoản có quyền thuê xe đang hoạt động."));
         if (renter.getPhone() == null || !renter.getPhone().matches("0[0-9]{9}")) {
             throw new BookingConflictException("Vui lòng cập nhật số điện thoại trong Hồ sơ trước khi đặt xe.");
         }
@@ -103,7 +111,7 @@ public class BookingService {
         RentalPeriod period = validateRequest(request, now);
         Vehicle vehicle = findActiveVehicle(request.vehicleId());
         if (vehicle.getHost().getId().equals(renter.getId())) {
-            throw new BookingConflictException("A host cannot rent their own vehicle");
+            throw new BookingConflictException("Bạn không thể đặt thuê xe của chính mình.");
         }
         BigDecimal deliveryFee = calculateDeliveryFee(vehicle, request);
         kyc.requireApprovedDocuments(renter.getId());
@@ -169,9 +177,12 @@ public class BookingService {
     }
 
     @Transactional(readOnly = true)
-    public BookingResponse getMine(Long renterId, Long bookingId) {
-        Booking booking = bookings.findByIdAndRenterId(bookingId, renterId)
-                .orElseThrow(() -> bookingNotFound(bookingId));
+    public BookingResponse getForParticipant(User user, Long bookingId) {
+        Booking booking = bookings.findByIdAndRenterId(bookingId, user.getId()).orElse(null);
+        if (booking == null) {
+            if (user.hasRole(UserRole.HOST)) return getForHost(user.getId(), bookingId);
+            throw bookingNotFound(bookingId);
+        }
         VehicleAvailabilityBlock hold = blocks.findFirstByBookingIdAndBlockReasonOrderByIdDesc(
                 bookingId, AvailabilityBlockReason.BOOKING_HOLD
         ).orElse(null);

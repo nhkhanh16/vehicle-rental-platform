@@ -181,7 +181,7 @@ public class RentalTripService {
     }
 
     private UserRole participant(Booking booking, User user) {
-        if (user.hasRole(UserRole.RENTER) && booking.getRenter().getId().equals(user.getId())) return UserRole.RENTER;
+        if (user.getRole().canRentVehicles() && booking.getRenter().getId().equals(user.getId())) return UserRole.RENTER;
         if (user.hasRole(UserRole.HOST) && booking.getVehicle().getHost().getId().equals(user.getId())) return UserRole.HOST;
         throw bookingNotFound(booking.getId());
     }

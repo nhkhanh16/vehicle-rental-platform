@@ -57,6 +57,17 @@ export const SEED_USERS: User[] = [
     reputationScore: 100,
     createdAt: "2026-01-01T08:00:00Z",
   },
+  {
+    id: 5,
+    email: null,
+    phone: "0900000007",
+    fullName: "Khách thuê Linh Anh",
+    authProvider: "LOCAL",
+    role: "RENTER",
+    status: "ACTIVE",
+    reputationScore: 100,
+    createdAt: "2026-01-10T08:00:00Z",
+  },
 ];
 
 export const SEED_DOCUMENTS: UserDocument[] = [

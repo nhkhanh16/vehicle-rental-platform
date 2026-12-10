@@ -31,9 +31,7 @@ public record UserResponse(
     }
 
     private static UserResponse fromEntity(User user, String deliveryAddress) {
-        List<UserRole> assignedRoles = user.getRoles().stream()
-                .map(role -> UserRole.valueOf(role.getName()))
-                .toList();
+        UserRole role = user.getRole();
         return new UserResponse(
                 user.getId(),
                 user.getEmail(),
@@ -42,8 +40,8 @@ public record UserResponse(
                 user.getAvatarUrl(),
                 deliveryAddress,
                 user.getAuthProvider(),
-                user.getRole(),
-                assignedRoles,
+                role,
+                List.of(role),
                 user.getStatus(),
                 user.getReputationScore(),
                 user.getCreatedAt()

@@ -20,7 +20,7 @@ export default function AdminKycPage() {
       .then(setDocuments)
       .catch((reason: unknown) => {
         if (!controller.signal.aborted) {
-          setError(reason instanceof Error ? reason.message : "Không thể tải hồ sơ.");
+          setError(reason instanceof Error ? reason.message : "Vui lòng thử lại.");
         }
       })
       .finally(() => {
@@ -33,10 +33,10 @@ export default function AdminKycPage() {
     Number(first.verificationStatus !== "PENDING") - Number(second.verificationStatus !== "PENDING"));
 
   return <div className="space-y-5">
-    <h1 className="text-2xl font-bold">Duyệt hồ sơ xác minh KYC</h1>
-    {loading && <p role="status" className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600">Đang tải hồ sơ...</p>}
-    {error && <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800">Không tải được hồ sơ. {error}</p>}
-    {!loading && !error && orderedDocuments.length === 0 && <p className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600">Chưa có hồ sơ xác minh.</p>}
+    <h1 className="text-2xl font-bold">Duyệt giấy tờ cá nhân</h1>
+    {loading && <p role="status" className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600">Đang tải giấy tờ cá nhân...</p>}
+    {error && <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800">Không tải được giấy tờ cá nhân. {error}</p>}
+    {!loading && !error && orderedDocuments.length === 0 && <p className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600">Chưa có giấy tờ cá nhân được gửi lên.</p>}
     {orderedDocuments.map((document) => {
       const meta = VERIFICATION_STATUS_META[document.verificationStatus];
       const frontImageUrl = document.frontImageUrl.replace(/^\/api\/v1\//, "/api/backend/");

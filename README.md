@@ -21,6 +21,9 @@ Script tạo `backend/.env`, `.env` và `frontend/.env.local` nếu thiếu. M�
 | Thông báo | [localhost:3000/notifications](http://localhost:3000/notifications) |
 | RabbitMQ Management | [localhost:15672](http://localhost:15672) |
 
+link demo vnpay 
+https://sandbox.vnpayment.vn/apis/vnpay-demo/
+
 | Việc cần làm | Lệnh |
 | --- | --- |
 | Kiểm tra dịch vụ đã chạy | `docker compose ps` |
@@ -34,18 +37,27 @@ Nếu Docker báo không nhận cấu hình `include`, cập nhật Docker Deskt
 
 | Tài khoản mẫu | Số điện thoại |
 | --- | --- |
-| Khách thuê | `0900000004` |
-| Chủ xe, đồng thời có quyền thuê xe | `0900000003` |
+| Khách thuê có lịch sử chuyến đi | `0900000004` |
+| Khách thuê mới để thử đăng ký làm chủ xe | `0900000007` |
+| Chủ xe TP. Hồ Chí Minh, quản lý 4 xe mẫu | `0900000003` |
+| Chủ xe Hà Nội, quản lý 6 xe mẫu | `0900000005` |
+| Chủ xe Đà Nẵng, quản lý 4 xe mẫu | `0900000006` |
 | Admin | `0900000001` |
 | Nhân viên | `0900000002` |
 
 Dùng `DEMO_SEED_PASSWORD` trong `backend/.env` nếu database được tạo mới bằng script. Nếu đang dùng volume cũ, mật khẩu vẫn là giá trị lúc Flyway V2 nạp dữ liệu. Khách thuê và chủ xe đăng nhập ở trang GoRide, admin và nhân viên dùng trang quản trị.
 
+Tài khoản mới mặc định là khách thuê, kể cả khi tạo qua Google. Để thử đăng ký làm chủ xe, dùng `0900000007`, mở **Xe của tôi → Đăng ký làm chủ xe**, rồi xác nhận họ tên, số điện thoại và địa chỉ liên hệ. Chủ xe vẫn có thể thuê xe của người khác. Trong **Chuyến đi của tôi**, chủ xe xem các chuyến mình đặt và có thể chuyển sang **Đơn khách thuê** để xem đơn khách đặt xe mình đăng.
+
+Cấu trúc một vai trò được nạp từ V1 và V2 hiện tại trên cơ sở dữ liệu mới. Cơ sở dữ liệu đã chạy các bản Flyway cũ có checksum khác. Dùng cơ sở dữ liệu demo mới để nạp cấu trúc và bộ seed hiện tại, đồng thời giữ lại dữ liệu cũ.
+
 Tài khoản mẫu đã có số điện thoại. Dữ liệu seed có sẵn địa chỉ giao xe cho khách thuê và chủ xe mẫu. Tài khoản Google mới cần bổ sung số điện thoại trong **Hồ sơ** trước khi đặt xe. Khi chọn giao tận nơi, checkout điền sẵn địa chỉ đã lưu để bạn tìm gợi ý hoặc ghim vị trí trên bản đồ.
 
 **Xem demo:** Bốn đơn `GORIDE-DEMO-001` đến `GORIDE-DEMO-004` đã hoàn tất. Mở **Chuyến đi của tôi** để xem hợp đồng, giao nhận và đánh giá. Trên trang **Thanh toán** của admin, các khoản cọc và quyết toán mẫu được ghi nhận bằng giao dịch mô phỏng.
 
-**Thử luồng từ đầu:** Tạo đơn mới với lịch trống. Nếu cần, nộp KYC tại **Hồ sơ** và duyệt bằng tài khoản admin. Chọn **Tự nhận xe** và **Thanh toán nhanh (Test)** để thử đặt cọc trong môi trường phát triển. Chuyển giữa khách thuê và chủ xe để đồng ý hợp đồng rồi xác nhận giao, trả xe.
+**Thử luồng từ đầu.** Cấu hình VNPay Sandbox theo bảng bên dưới. Nếu giấy tờ cá nhân chưa được duyệt, nộp CCCD và bằng lái xe tại **Hồ sơ**, rồi duyệt bằng tài khoản admin. Tạo đơn mới với lịch trống, chọn **Tự nhận xe** rồi bấm **Thanh toán cọc qua VNPay** trong chi tiết đơn. Sau khi cọc được xác nhận, chuyển giữa khách thuê và chủ xe để đồng ý hợp đồng rồi xác nhận giao, trả xe.
+
+**Demo quyết toán:** Sau khi chủ xe yêu cầu rút tiền, admin chọn **Mô phỏng qua VNPay Sandbox** và dùng thẻ test như khi đặt cọc. Khi GoRide xác thực kết quả Sandbox thành công, lệnh quyết toán mô phỏng được ghi nhận hoàn tất.
 
 ## Cấu hình tính năng tùy chọn
 
@@ -91,8 +103,8 @@ npm run dev
 
 ## Tiến độ
 
-- **Đã có** tài khoản và phân quyền, KYC, đăng và duyệt xe, báo giá và giao tận nơi, đặt cọc, khuyến mãi, hợp đồng, bàn giao, đánh giá và quyết toán.
+- **Đã có** tài khoản và phân quyền, xác minh giấy tờ cá nhân, đăng và duyệt xe, báo giá và giao tận nơi, đặt cọc, khuyến mãi, hợp đồng, bàn giao, đánh giá và quyết toán.
 - **Thông báo** chạy qua PostgreSQL Outbox, RabbitMQ và MySQL Inbox. Đã kiểm tra broker dừng rồi chạy lại, bản tin trùng, DLQ và lỗi gửi email qua SMTP cục bộ.
-- **Thanh toán** có thanh toán nhanh, VNPay Sandbox Return/IPN, hoàn cọc theo quy tắc và yêu cầu rút tiền. Cọc mặc định là 30% theo cấu hình xe, hoa hồng 15% được trừ khi quyết toán. Luồng Sandbox toàn trình vẫn cần xác minh. Nút thanh toán nhanh hiện vẫn hoạt động khi tắt cấu hình mô phỏng, nên chỉ dùng trong môi trường phát triển.
+- **Thanh toán** dùng VNPay cho đặt cọc, có xử lý Return/IPN, ghi nhận hoàn cọc theo quy tắc và yêu cầu rút tiền. Cọc mặc định là 30% theo cấu hình xe, hoa hồng 15% được trừ khi quyết toán. Luồng Sandbox toàn trình vẫn cần xác minh.
 - **Google Login** đã tích hợp Google Identity Services. Bộ kiểm thử trước đó còn ghi nhận một lỗi ở luồng này.
 

@@ -33,17 +33,24 @@ export function currentDemoUser(): User | null {
   return listDemoUsers().find((user) => user.id === id && user.status === "ACTIVE") ?? null;
 }
 
-export function updateDemoProfile(profile: Pick<User, "fullName" | "phone" | "email" | "deliveryAddress" | "avatarUrl">) {
+export function updateDemoProfile(
+  profile: Pick<User, "fullName" | "phone" | "deliveryAddress"> & Partial<Pick<User, "email" | "avatarUrl">>,
+  enrollHost = false,
+) {
   return withMockStorageLock(() => {
     const current = currentDemoUser();
     const all = accounts();
     const account = all.find(({ user }) => user.id === current?.id);
     if (!current || !account) throw new Error("Vui lòng đăng nhập để cập nhật hồ sơ.");
+    if (enrollHost) {
+      if (current.role === "HOST") return current;
+      if (current.role !== "RENTER") throw new Error("Tài khoản này không thể đăng ký làm chủ xe.");
+    }
     if (!profile.phone) throw new Error("Tài khoản đăng nhập bằng mật khẩu cần có số điện thoại.");
     if (all.some(({ user }) => user.id !== current.id && user.phone === profile.phone)) {
       throw new Error("Số điện thoại này đã được dùng cho một tài khoản khác.");
     }
-    const updated = { ...current, ...profile };
+    const updated: User = { ...current, ...profile, role: enrollHost ? "HOST" : current.role };
     saveToStorage(ACCOUNTS, all.map((item) => item === account ? {
       ...account,
       user: updated,
@@ -84,9 +91,8 @@ export async function loginDemoUser(phone: string, password: string, portal: "US
 export async function registerDemoUser(input: RegisterInput) {
   const phone = input.phone.trim();
   const fullName = input.fullName.trim();
-  const role = input.role ?? "RENTER";
   if (!fullName || !/^0\d{9}$/.test(phone) || input.password.length < 8 ||
-    input.password !== input.confirmPassword || !["RENTER", "HOST"].includes(role)) {
+    input.password !== input.confirmPassword) {
     throw new Error("Vui lòng kiểm tra thông tin đăng ký.");
   }
   const passwordDigest = await hashDemoPassword(phone, input.password);
@@ -98,8 +104,7 @@ export async function registerDemoUser(input: RegisterInput) {
     fullName,
     phone,
     authProvider: "LOCAL",
-    role,
-    roles: [role],
+    role: "RENTER",
     status: "ACTIVE",
     reputationScore: 100,
     createdAt: new Date().toISOString(),

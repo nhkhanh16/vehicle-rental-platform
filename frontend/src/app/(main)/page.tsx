@@ -29,8 +29,8 @@ const RENTAL_STEPS = [
   },
   {
     icon: ShieldCheck,
-    title: "Xác minh hồ sơ và đặt cọc",
-    description: "Gửi CCCD và bằng lái để được duyệt hồ sơ, sau đó đặt cọc để giữ lịch xe.",
+    title: "Xác minh giấy tờ và đặt cọc",
+    description: "Gửi CCCD và bằng lái xe để xác minh. Sau khi được duyệt, đặt cọc để giữ lịch xe.",
   },
   {
     icon: KeyRound,

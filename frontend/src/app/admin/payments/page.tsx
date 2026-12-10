@@ -48,7 +48,7 @@ function AdminPaymentsContent() {
   const [summary, setSummary] = useState<AdminPaymentSummary | null>(null);
   const [ledger, setLedger] = useState<{ key: string; transactions: AdminTransactionItem[]; error?: string }>();
   const [summaryFailed, setSummaryFailed] = useState(false);
-  const [vnpayEnabled, setVnpayEnabled] = useState(false);
+  const [payoutSandboxEnabled, setPayoutSandboxEnabled] = useState(false);
   const [revision, setRevision] = useState(0);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [manualRefs, setManualRefs] = useState<Record<number, string>>({});
@@ -77,7 +77,7 @@ function AdminPaymentsContent() {
       })
       .catch((err: unknown) => {
         if (!controller.signal.aborted) {
-          showToast(err instanceof Error ? err.message : "Xác thực chi trả VNPay thất bại.", "error");
+          showToast(err instanceof Error ? err.message : "Không xác thực được quyết toán mô phỏng qua VNPay Sandbox.", "error");
           router.replace("/admin/payments");
         }
       });
@@ -93,8 +93,8 @@ function AdminPaymentsContent() {
     }).catch(() => {
       if (!controller.signal.aborted) setSummaryFailed(true);
     });
-    getPaymentConfig(controller.signal).then((config) => setVnpayEnabled(config.vnpayEnabled)).catch(() => {
-      if (!controller.signal.aborted) setVnpayEnabled(false);
+    getPaymentConfig(controller.signal).then((config) => setPayoutSandboxEnabled(config.payoutSandboxEnabled)).catch(() => {
+      if (!controller.signal.aborted) setPayoutSandboxEnabled(false);
     });
     return () => controller.abort();
   }, [ready, user, revision]);
@@ -142,7 +142,7 @@ function AdminPaymentsContent() {
     setBusyId(txId);
     try {
       const res = await createAdminPayoutVnpay(txId);
-      window.location.href = res.paymentUrl;
+      window.location.assign(res.paymentUrl);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Không tạo được liên kết VNPay.", "error");
       setBusyId(null);
@@ -252,7 +252,8 @@ function AdminPaymentsContent() {
                     </td>
                     <td className="px-4 py-3">
                       <span className="text-xs font-semibold text-zinc-700">
-                        {tx.gateway === "VNPAY" ? "VNPay" : tx.type === "HOST_PAYOUT" ? "Ghi nhận thủ công" : "Mô phỏng"}
+                        {tx.gateway === "VNPAY" ? (tx.type === "HOST_PAYOUT" ? "VNPay Sandbox · Mô phỏng" : "VNPay")
+                          : tx.type === "HOST_PAYOUT" ? "Ghi nhận thủ công" : "Mô phỏng"}
                       </span>
                       {tx.gatewayTransactionId && (
                         <p className="font-mono text-xs text-zinc-500">{tx.gatewayTransactionId}</p>
@@ -283,14 +284,14 @@ function AdminPaymentsContent() {
                             >
                               Xác nhận đã chuyển
                             </button>
-                            {vnpayEnabled && (
+                            {payoutSandboxEnabled && (
                               <button
                                 type="button"
                                 disabled={busyId !== null}
                                 onClick={() => handlePayVnpay(tx.id)}
                                 className="min-h-9 rounded-xl border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
                               >
-                                VNPay thử nghiệm
+                                Mô phỏng qua VNPay Sandbox
                               </button>
                             )}
                           </div>

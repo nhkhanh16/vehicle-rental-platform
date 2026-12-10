@@ -5,6 +5,13 @@ import { DEMO_MODE } from "./demoMode";
 
 export type AdminUser = Pick<User, "id" | "email" | "phone" | "fullName" | "role" | "status">;
 
+export interface AdminUserInput {
+  fullName: string;
+  phone: string;
+  email: string;
+  role: UserRole;
+}
+
 export interface AdminUserFilters {
   query: string;
   role: UserRole | "";
@@ -30,6 +37,14 @@ export async function getAdminUsers(filters: AdminUserFilters, signal: AbortSign
     (!filters.status || user.status === filters.status) &&
     `${user.fullName} ${user.phone ?? ""} ${user.email ?? ""}`.toLocaleLowerCase("vi").includes(query)
   );
+}
+
+export function createAdminUser(input: AdminUserInput & { password: string }): Promise<AdminUser> {
+  return apiRequest<AdminUser>("/admin/users", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function updateAdminUser(id: number, input: AdminUserInput): Promise<AdminUser> {
+  return apiRequest<AdminUser>(`/admin/users/${id}`, { method: "PUT", body: JSON.stringify(input) });
 }
 
 export async function updateAdminUserStatus(id: number, status: ManagedUserStatus): Promise<void> {

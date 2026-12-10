@@ -12,7 +12,7 @@ import java.util.Optional;
 import java.util.List;
 
 public interface UserRepository extends JpaRepository<User, Long> {
-    @EntityGraph(attributePaths = {"account", "roles", "account.authProviders"})
+    @EntityGraph(attributePaths = {"account", "assignedRole", "account.authProviders"})
     Optional<User> findWithAuthDetailsById(Long id);
 
     Optional<User> findByAccountId(Long accountId);
@@ -20,7 +20,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("""
             SELECT DISTINCT u FROM User u
             JOIN FETCH u.account a
-            LEFT JOIN FETCH u.roles
+            JOIN FETCH u.assignedRole
             LEFT JOIN FETCH a.authProviders
             WHERE a.phone = :phone
             """)
@@ -32,13 +32,13 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("SELECT u FROM User u JOIN FETCH u.account WHERE u.id = :id")
     Optional<User> findLockedById(@Param("id") Long id);
 
-    @EntityGraph(attributePaths = {"account", "roles", "account.authProviders"})
+    @EntityGraph(attributePaths = {"account", "assignedRole", "account.authProviders"})
     @Query("SELECT DISTINCT u FROM User u ORDER BY u.createdAt DESC, u.id DESC")
     List<User> findAllForAdmin();
 
     @Query("""
             SELECT COUNT(DISTINCT u.id) FROM User u
-            JOIN u.roles r
+            JOIN u.assignedRole r
             JOIN u.account a
             WHERE r.name = :role AND a.status = com.nhkhanh.backend.entity.UserStatus.ACTIVE
             """)

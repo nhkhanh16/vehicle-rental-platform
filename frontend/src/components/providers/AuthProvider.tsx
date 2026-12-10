@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import {
+  enrollHost,
   getCurrentUser,
   loginAdmin,
   loginUser,
@@ -16,6 +17,7 @@ import {
   logoutUser,
   registerUser,
   updateProfile,
+  type HostEnrollmentInput,
   type ProfileInput,
   type RegisterInput,
 } from "@/services/authService";
@@ -31,6 +33,7 @@ interface AuthContextValue {
   loginGoogle: (idToken: string) => Promise<User>;
   register: (payload: RegisterInput) => Promise<User>;
   saveProfile: (payload: ProfileInput) => Promise<User>;
+  becomeHost: (payload: HostEnrollmentInput) => Promise<User>;
   logout: () => Promise<void>;
 }
 
@@ -104,6 +107,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return updated;
     }, []);
 
+    const becomeHost = useCallback(async (payload: HostEnrollmentInput) => {
+      const updated = await enrollHost(payload);
+      setUser((current) => current?.id === updated.id ? updated : current);
+      return updated;
+    }, []);
+
     return (
         <AuthContext.Provider
           value={{
@@ -114,6 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             loginGoogle: loginGoogleHandler,
             register: registerUser,
             saveProfile,
+            becomeHost,
             logout,
           }}
         >

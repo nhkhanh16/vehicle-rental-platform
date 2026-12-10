@@ -11,10 +11,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "app.payment.simulation-enabled=false")
+@SpringBootTest(properties = "app.notifications.relay-enabled=false")
 @AutoConfigureMockMvc
 class BackendApplicationTests {
     @Autowired private MockMvc mvc;
@@ -22,12 +21,15 @@ class BackendApplicationTests {
     @Autowired private JwtService jwt;
 
     @Test
-    void paymentSimulationStaysDisabledWithoutOptIn() throws Exception {
+    void paymentSimulationEndpointsAreUnavailable() throws Exception {
         mvc.perform(post("/api/v1/payments").header(HttpHeaders.AUTHORIZATION, demoToken("0900000004"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"bookingId\":1,\"gateway\":\"MOCK\"}"))
-                .andExpect(status().isNotFound()).andExpect(jsonPath("$.message").value("Payment simulation is disabled"));
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/payments/mock").header(HttpHeaders.AUTHORIZATION, demoToken("0900000004"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"bookingId\":1}"))
+                .andExpect(status().isForbidden());
         mvc.perform(post("/api/v1/payments/1/mock-confirm").header(HttpHeaders.AUTHORIZATION, demoToken("0900000001")))
-                .andExpect(status().isNotFound()).andExpect(jsonPath("$.message").value("Payment simulation is disabled"));
+                .andExpect(status().isForbidden());
     }
 
     private String demoToken(String phone) {

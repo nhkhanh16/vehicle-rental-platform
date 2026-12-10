@@ -8,8 +8,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.LocalDateTime;
-import java.util.LinkedHashSet;
-import java.util.Set;
+import java.util.Objects;
 
 @Entity
 @Table(name = "users")
@@ -39,13 +38,9 @@ public class User {
     @Column(name = "reputation_score", nullable = false)
     private int reputationScore = 100;
 
-    @ManyToMany(fetch = FetchType.LAZY)
-    @JoinTable(
-        name = "user_roles",
-        joinColumns = @JoinColumn(name = "user_id"),
-        inverseJoinColumns = @JoinColumn(name = "role_id")
-    )
-    private Set<Role> roles = new LinkedHashSet<>();
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "role_id", nullable = false)
+    private Role assignedRole;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -55,24 +50,21 @@ public class User {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
-    public User(Account account, String fullName, String contactEmail, String avatarUrl) {
+    public User(Account account, String fullName, String contactEmail, String avatarUrl, Role role) {
         this.account = account;
         this.fullName = fullName;
         this.contactEmail = contactEmail;
         this.avatarUrl = avatarUrl;
+        this.assignedRole = Objects.requireNonNull(role);
         this.reputationScore = 100;
     }
 
-    public void addRole(Role role) {
-        roles.add(role);
-    }
-
-    public void removeRole(Role role) {
-        roles.remove(role);
-    }
-
     public boolean hasRole(UserRole role) {
-        return roles.stream().anyMatch(r -> r.getName().equals(role.name()));
+        return getRole() == role;
+    }
+
+    public void changeRole(Role role) {
+        this.assignedRole = Objects.requireNonNull(role);
     }
 
     public void updateProfile(String fullName, String contactEmail, String avatarUrl, String deliveryAddress) {
@@ -123,16 +115,8 @@ public class User {
         return account.getAuthProviders().get(0).getProviderUserId();
     }
 
-    /*
-     * Legacy single-role accessor. New authorization code should use getRoles()
-     * because one profile may hold both RENTER and HOST.
-     */
     @Transient
     public UserRole getRole() {
-        if (hasRole(UserRole.ADMIN)) return UserRole.ADMIN;
-        if (hasRole(UserRole.STAFF)) return UserRole.STAFF;
-        if (hasRole(UserRole.HOST)) return UserRole.HOST;
-        if (hasRole(UserRole.RENTER)) return UserRole.RENTER;
-        return null;
+        return UserRole.valueOf(assignedRole.getName());
     }
 }

@@ -35,11 +35,17 @@ CREATE UNIQUE INDEX uq_accounts_phone
 ON accounts(phone)
 WHERE phone IS NOT NULL;
 
+CREATE TABLE roles (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name VARCHAR(30) NOT NULL UNIQUE
+);
+
 CREATE TABLE users (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 
     account_id BIGINT NOT NULL UNIQUE
         REFERENCES accounts(id) ON DELETE CASCADE,
+    role_id BIGINT NOT NULL REFERENCES roles(id),
 
     full_name VARCHAR(120) NOT NULL,
     contact_email VARCHAR(150),
@@ -71,21 +77,6 @@ CREATE TABLE user_auth_providers (
 
     CONSTRAINT uq_account_provider
         UNIQUE (account_id, provider)
-);
-
-CREATE TABLE roles (
-    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    name VARCHAR(30) NOT NULL UNIQUE
-);
-
-CREATE TABLE user_roles (
-    user_id BIGINT NOT NULL
-        REFERENCES users(id) ON DELETE CASCADE,
-
-    role_id BIGINT NOT NULL
-        REFERENCES roles(id),
-
-    PRIMARY KEY (user_id, role_id)
 );
 
 CREATE TABLE user_documents (

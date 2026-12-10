@@ -4,7 +4,6 @@ import com.nhkhanh.backend.config.VnpayProperties;
 import com.nhkhanh.backend.dto.AdminPaymentSummaryResponse;
 import com.nhkhanh.backend.dto.AdminTransactionResponse;
 import com.nhkhanh.backend.dto.HostEarningItemResponse;
-import com.nhkhanh.backend.dto.PaymentRequest;
 import com.nhkhanh.backend.dto.PaymentResponse;
 import com.nhkhanh.backend.dto.VnpayCreateResponse;
 import com.nhkhanh.backend.dto.VnpayResultResponse;
@@ -63,53 +62,8 @@ public class PaymentService {
         return vnpay.isConfigured();
     }
 
-    @Transactional(readOnly = true)
-    public java.util.List<PaymentResponse> listPending() {
-        return payments.findPendingWithActiveHold(PaymentTransaction.Status.PENDING, BookingService.now())
-                .stream().map(PaymentResponse::fromEntity).toList();
-    }
-
-
-    @Transactional(isolation = Isolation.READ_COMMITTED)
-    public PaymentResponse createMock(PaymentRequest request, Long renterId) {
-        Long bookingId = request.bookingId();
-        Booking booking = bookings.findOwnedForUpdate(bookingId, renterId)
-                .orElseThrow(() -> bookingNotFound(bookingId));
-        String key = "MOCK-DEPOSIT-" + bookingId;
-        PaymentTransaction existing = payments.findByIdempotencyKey(key).orElse(null);
-        if (existing != null && existing.getStatus() == PaymentTransaction.Status.COMPLETED) {
-            return PaymentResponse.fromEntity(existing);
-        }
-
-        lockVehicle(booking);
-        LocalDateTime now = BookingService.now();
-        requireActiveHold(booking, now);
-        if (booking.getOnlineHoldAmount().signum() <= 0) {
-            throw new BookingConflictException("This booking does not require a deposit");
-        }
-        if (existing != null) {
-            if (existing.getStatus() != PaymentTransaction.Status.PENDING) {
-                throw new BookingConflictException("This payment is no longer pending");
-            }
-            return PaymentResponse.fromEntity(existing);
-        }
-
-        PaymentTransaction payment = payments.save(new PaymentTransaction(booking, request.gateway(), key, now));
-        return PaymentResponse.fromEntity(payment);
-    }
-
-    @Transactional(isolation = Isolation.READ_COMMITTED)
-    public PaymentResponse confirmMock(Long paymentId, User administrator) {
-        Long bookingId = payments.findBookingId(paymentId)
-                .orElseThrow(() -> paymentNotFound(paymentId));
-        Booking booking = bookings.findForUpdate(bookingId)
-                .orElseThrow(() -> bookingNotFound(bookingId));
-        PaymentTransaction payment = payments.findById(paymentId)
-                .filter(transaction -> transaction.getGateway() == PaymentTransaction.Gateway.MOCK)
-                .orElseThrow(() -> paymentNotFound(paymentId));
-
-        var receipt = new DepositReceipt("MOCK-" + paymentId, payment.getAmount());
-        return completeDeposit(booking, payment, receipt, administrator);
+    public boolean isPayoutSandboxEnabled() {
+        return vnpay.isPayoutSandboxConfigured();
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -277,36 +231,6 @@ public class PaymentService {
         return Map.of("RspCode", code, "Message", message);
     }
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
-    public PaymentResponse quickMockDeposit(Long bookingId, Long renterId) {
-        Booking booking = bookings.findOwnedForUpdate(bookingId, renterId)
-                .orElseThrow(() -> bookingNotFound(bookingId));
-        if (payments.existsByBookingIdAndTypeAndStatus(
-                bookingId, PaymentTransaction.Type.RESERVATION_PAYMENT, PaymentTransaction.Status.COMPLETED)) {
-            throw new BookingConflictException("This booking deposit has already been paid");
-        }
-
-        lockVehicle(booking);
-        LocalDateTime now = BookingService.now();
-        requireActiveHold(booking, now);
-        if (booking.getOnlineHoldAmount().signum() <= 0) {
-            throw new BookingConflictException("This booking does not require a deposit");
-        }
-
-        String key = "MOCK-DEPOSIT-" + bookingId;
-        PaymentTransaction existing = payments.findByIdempotencyKey(key).orElse(null);
-        PaymentTransaction payment;
-        if (existing != null && existing.getStatus() == PaymentTransaction.Status.PENDING) {
-            payment = existing;
-        } else {
-            String uniqueKey = existing == null ? key : key + "-" + System.currentTimeMillis();
-            payment = payments.save(new PaymentTransaction(booking, PaymentTransaction.Gateway.MOCK, uniqueKey, now));
-        }
-
-        String mockTxId = "MOCK-" + System.currentTimeMillis();
-        return completeDeposit(booking, payment, new DepositReceipt(mockTxId, payment.getAmount()), booking.getRenter());
-    }
-
     @Transactional(readOnly = true)
     public List<HostEarningItemResponse> listHostEarnings(Long hostId) {
         List<Booking> completedBookings = bookings.findAllByVehicleHostIdAndStatusOrderByCreatedAtDescIdDesc(
@@ -429,11 +353,9 @@ public class PaymentService {
         return completePayout(tx, PaymentTransaction.Gateway.MOCK, ref, admin);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public VnpayCreateResponse createAdminPayoutVnpay(Long txId, String clientIp) {
-        if (!vnpay.isConfigured()) {
-            throw new ResourceNotFoundException("VNPay payment is not configured");
-        }
+        requirePayoutSandbox();
         PaymentTransaction tx = payments.findForUpdate(txId)
                 .orElseThrow(() -> paymentNotFound(txId));
         if (tx.getType() != PaymentTransaction.Type.HOST_PAYOUT) {
@@ -457,7 +379,7 @@ public class PaymentService {
         params.put("vnp_Amount", tx.getAmount().multiply(BigDecimal.valueOf(100)).toBigInteger().toString());
         params.put("vnp_CurrCode", "VND");
         params.put("vnp_TxnRef", txnRef);
-        params.put("vnp_OrderInfo", "Chi tra chu xe don " + tx.getBooking().getBookingCode());
+        params.put("vnp_OrderInfo", "Quyet toan demo don " + tx.getBooking().getBookingCode());
         params.put("vnp_OrderType", "other");
         params.put("vnp_Locale", "vn");
         params.put("vnp_ReturnUrl", vnpay.getAdminPayoutReturnUrl());
@@ -471,9 +393,7 @@ public class PaymentService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public VnpayResultResponse verifyAdminPayoutVnpayReturn(Map<String, String> params, User admin) {
-        if (!vnpay.isConfigured()) {
-            throw new ResourceNotFoundException("VNPay payment is not configured");
-        }
+        requirePayoutSandbox();
         if (!VnpayCodec.verifySignature(params, vnpay.getHashSecret())) {
             throw new BookingConflictException("Chữ ký VNPay không hợp lệ");
         }
@@ -505,12 +425,18 @@ public class PaymentService {
             completePayout(tx, PaymentTransaction.Gateway.VNPAY, gatewayTxId, admin);
             return new VnpayResultResponse(tx.getId(), tx.getBooking().getId(), tx.getBooking().getStatus(),
                     tx.getStatus(), txnRef, tx.getGatewayTransactionId(), tx.getAmount(), responseCode,
-                    "Chi trả chủ xe qua VNPay thành công");
+                    "Đã ghi nhận quyết toán mô phỏng qua VNPay Sandbox.");
         }
 
         return new VnpayResultResponse(tx.getId(), tx.getBooking().getId(), tx.getBooking().getStatus(),
                 tx.getStatus(), txnRef, gatewayTxId, tx.getAmount(), responseCode,
-                "Giao dịch chi trả VNPay chưa hoàn tất (mã " + responseCode + ")");
+                "Giao dịch mô phỏng qua VNPay Sandbox chưa hoàn tất (mã " + responseCode + ")");
+    }
+
+    private void requirePayoutSandbox() {
+        if (!isPayoutSandboxEnabled()) {
+            throw new ResourceNotFoundException("Quyết toán mô phỏng cần cấu hình VNPay Sandbox.");
+        }
     }
 
     private PaymentResponse completePayout(PaymentTransaction tx, PaymentTransaction.Gateway gateway,
@@ -526,11 +452,14 @@ public class PaymentService {
         }
         tx.complete(gateway, gatewayTransactionId);
         Booking booking = tx.getBooking();
+        boolean sandbox = gateway == PaymentTransaction.Gateway.VNPAY;
         notifications.create(
                 booking.getVehicle().getHost(),
                 "PAYOUT_COMPLETED",
-                "Đã chi trả doanh thu chuyến đi",
-                "Khoản quyết toán cho đơn " + booking.getBookingCode() + " đã được chi trả (" + gatewayTransactionId + ").",
+                sandbox ? "Đã ghi nhận quyết toán mô phỏng" : "Đã chi trả doanh thu chuyến đi",
+                "Khoản quyết toán cho đơn " + booking.getBookingCode()
+                        + (sandbox ? " đã được ghi nhận qua VNPay Sandbox" : " đã được chi trả")
+                        + " (" + gatewayTransactionId + ").",
                 "BOOKING",
                 booking.getId()
         );
@@ -615,10 +544,12 @@ public class PaymentService {
         payment.complete(receipt.gatewayTransactionId());
         booking.confirmDeposit(now);
         hold.confirmReservation();
-        notifications.create(booking.getRenter(), "BOOKING_CONFIRMED", "??n thu? ?? ???c x?c nh?n",
-                "C?c m? ph?ng ?? ???c x?c nh?n cho " + booking.getBookingCode(), "BOOKING", booking.getId());
-        notifications.create(booking.getVehicle().getHost(), "BOOKING_CONFIRMED", "C? chuy?n thu? ?? x?c nh?n",
-                "C? th? t?o h?p ??ng cho " + booking.getBookingCode(), "BOOKING", booking.getId());
+        notifications.create(booking.getRenter(), "BOOKING_CONFIRMED", "Đơn thuê đã được xác nhận",
+                "GoRide đã xác nhận khoản cọc của đơn " + booking.getBookingCode()
+                        + ". Bạn có thể theo dõi hợp đồng trong chi tiết đơn.", "BOOKING", booking.getId());
+        notifications.create(booking.getVehicle().getHost(), "BOOKING_CONFIRMED", "Có đơn thuê đã được xác nhận",
+                "Khách thuê đã đặt cọc cho đơn " + booking.getBookingCode()
+                        + ". Bạn có thể vào chi tiết đơn để tạo hợp đồng.", "BOOKING", booking.getId());
         statusLogs.save(new BookingStatusLog(booking, BookingStatus.PENDING_PAYMENT, changedBy,
                 "Deposit confirmed via " + payment.getGateway(), now));
         return PaymentResponse.fromEntity(payment);

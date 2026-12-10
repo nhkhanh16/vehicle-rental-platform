@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Car, Plus } from "lucide-react";
 import SignInRequired from "@/components/auth/SignInRequired";
 import { useAuth } from "@/components/providers/AuthProvider";
@@ -31,14 +31,89 @@ export default function HostVehiclesPage() {
   const hydrated = useBrowserStorage();
   if (!ready || !hydrated) return <p className="p-8 text-center" role="status">Đang tải xe của bạn...</p>;
   if (!user) return <SignInRequired next="/host/vehicles" />;
+  if (user.role === "RENTER" && user.status === "ACTIVE") {
+    return <HostEnrollment key={user.id} user={user} />;
+  }
   if (user.role !== "HOST" || user.status !== "ACTIVE") {
-    return <p className="p-8 text-center text-sm">Trang này dành cho tài khoản chủ xe.</p>;
+    return <p className="p-8 text-center text-sm">Tài khoản này không có quyền truy cập mục Xe của tôi.</p>;
   }
   return <HostVehicleManager key={user.id} user={user} />;
 }
 
+function HostEnrollment({ user }: { user: User }) {
+  const { becomeHost } = useAuth();
+  const { showToast } = useToast();
+  const [showForm, setShowForm] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const form = new FormData(event.currentTarget);
+    setError("");
+    setSaving(true);
+    try {
+      await becomeHost({
+        fullName: String(form.get("fullName") ?? ""),
+        phone: String(form.get("phone") ?? ""),
+        deliveryAddress: String(form.get("deliveryAddress") ?? ""),
+      });
+      showToast("Bạn đã trở thành chủ xe. Giờ bạn có thể đăng xe cho thuê.");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Không thể đăng ký làm chủ xe. Vui lòng thử lại.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-2xl px-4 py-8">
+      <h1 className="text-2xl font-bold text-slate-900">Xe của tôi</h1>
+      <section aria-labelledby="host-enrollment-title" className="mt-5 space-y-4 rounded-2xl border border-emerald-200 bg-white p-5 sm:p-6">
+        <h2 id="host-enrollment-title" className="text-lg font-semibold text-slate-900">
+          {showForm ? "Thông tin đăng ký chủ xe" : "Bạn có muốn đăng ký làm chủ xe không?"}
+        </h2>
+        {showForm ? (
+          <form onSubmit={submit} className="space-y-4">
+            {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
+            <fieldset disabled={saving} className="space-y-4">
+              <label className="block text-sm font-medium text-slate-700">
+                Họ và tên
+                <input name="fullName" autoComplete="name" required maxLength={120} defaultValue={user.fullName} className={input} />
+              </label>
+              <label className="block text-sm font-medium text-slate-700">
+                Số điện thoại
+                <input name="phone" type="tel" autoComplete="tel-national" required pattern="0[0-9]{9}" maxLength={10}
+                  title="10 chữ số, bắt đầu bằng 0" defaultValue={user.phone ?? ""} className={input} />
+              </label>
+              <label className="block text-sm font-medium text-slate-700">
+                Địa chỉ liên hệ
+                <input name="deliveryAddress" autoComplete="street-address" required maxLength={300}
+                  defaultValue={user.deliveryAddress ?? ""} className={input} />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button type="submit" className={`${primary} min-h-11`}>{saving ? "Đang gửi..." : "Xác nhận đăng ký chủ xe"}</button>
+                <button type="button" className={`${secondary} min-h-11`} onClick={() => { setError(""); setShowForm(false); }}>Hủy</button>
+              </div>
+            </fieldset>
+          </form>
+        ) : (
+          <>
+            <p className="text-sm text-slate-600">Đăng ký để đăng xe cho thuê và quản lý đơn của khách. Bạn vẫn có thể đặt thuê xe bằng tài khoản này.</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={`${primary} min-h-11`} onClick={() => setShowForm(true)}>Đăng ký làm chủ xe</button>
+              <Link href="/vehicles" className={`${secondary} inline-flex min-h-11 items-center`}>Tiếp tục thuê xe</Link>
+            </div>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
 function HostVehicleManager({ user }: { user: User }) {
-  const [editing, setEditing] = useState<"new" | number | null>(null);
+  const [editing, setEditing] = useState<"new" | Vehicle | null>(null);
   const [reloadVersion, setReloadVersion] = useState(0);
   const [vehicleResult, setVehicleResult] = useState<{ version: number; vehicles: Vehicle[]; error?: string }>();
 
@@ -59,26 +134,26 @@ function HostVehicleManager({ user }: { user: User }) {
   const loading = vehicleResult?.version !== reloadVersion;
   const loadError = vehicleResult?.version === reloadVersion ? vehicleResult.error : "";
   const vehicles = vehicleResult?.version === reloadVersion ? vehicleResult.vehicles : [];
-  const existing = vehicles.find((vehicle) => vehicle.id === editing);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Quản lý xe cho thuê</h1>
-          <Link href="/bookings" className="mt-1 inline-block text-sm text-emerald-700 underline">Xem đơn thuê xe của tôi</Link>
+          <h1 className="text-2xl font-bold text-slate-900">Xe của tôi</h1>
+          <Link href="/bookings?view=host" className="mt-1 inline-block text-sm text-emerald-700 underline">Xem đơn khách thuê</Link>
         </div>
         {editing === null && <button type="button" className={primary} onClick={() => setEditing("new")}>
           <Plus className="h-4 w-4" /> Đăng xe mới
         </button>}
       </div>
 
-      {editing !== null && <VehicleForm key={editing} user={user} existing={existing} close={() => setEditing(null)} onSaved={refresh} />}
+      {editing !== null && <VehicleForm key={editing === "new" ? editing : editing.id} user={user}
+        existing={editing === "new" ? undefined : editing} close={() => setEditing(null)} onSaved={refresh} />}
       {loadError && <p role="alert" className="text-sm text-rose-700">{loadError} <button type="button" className="underline" onClick={() => void refresh()}>Thử lại</button></p>}
       {loading && <p role="status" className="text-sm text-slate-600">Đang tải danh sách xe...</p>}
       {!loading && !loadError && vehicles.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">Bạn chưa có xe nào.</p>}
       <div className="space-y-4">
-        {vehicles.map((vehicle) => <VehicleListing key={vehicle.id} vehicle={vehicle} user={user} onEdit={() => setEditing(vehicle.id)} onUpdated={refresh} />)}
+        {vehicles.map((vehicle) => <VehicleListing key={vehicle.id} vehicle={vehicle} user={user} onEdit={() => setEditing(vehicle)} onUpdated={refresh} />)}
       </div>
     </div>
   );
@@ -86,6 +161,7 @@ function HostVehicleManager({ user }: { user: User }) {
 
 function VehicleForm({ user, existing, close, onSaved }: { user: User; existing?: Vehicle; close: () => void; onSaved: () => void }) {
   const { showToast } = useToast();
+  const heading = useRef<HTMLHeadingElement>(null);
   const [catalog, setCatalog] = useState<{ models: CarModel[]; features: Feature[] }>();
   const [catalogError, setCatalogError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -99,6 +175,11 @@ function VehicleForm({ user, existing, close, onSaved }: { user: User; existing?
   const existingImages = existing?.images ?? [];
   const publicImages = existingImages.filter((image) => image.imageCategory === "EXTERIOR" || image.imageCategory === "INTERIOR");
   const cover = publicImages.find((image) => image.isPrimary) ?? publicImages[0];
+  const requiresReview = !existing || existing.status === "REJECTED";
+
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -135,7 +216,7 @@ function VehicleForm({ user, existing, close, onSaved }: { user: User; existing?
         images = existingImages.filter((image) => image.id !== cover.id);
       }
       const selected = new Set(data.getAll("feature").map(Number));
-      await submitHostVehicle(user, {
+      const saved = await submitHostVehicle(user, {
         modelId: model.id, brandName: model.brandName, modelName: model.modelName, bodyType: model.bodyType,
         seats: model.seats, transmission: model.transmission, fuelType: model.fuelType,
         licensePlate: String(data.get("plate")), manufactureYear: Number(data.get("year")), color: String(data.get("color")),
@@ -151,8 +232,8 @@ function VehicleForm({ user, existing, close, onSaved }: { user: User; existing?
           deliveryFeePerKm: deliveryEnabled ? Number(data.get("deliveryFeePerKm")) : 0,
           maxDeliveryKm: deliveryEnabled ? Number(data.get("maxDeliveryKm")) : 0,
         },
-      }, existing?.id, DEMO_MODE ? undefined : photo);
-      showToast("Đã gửi hồ sơ xe chờ duyệt.");
+      }, existing, DEMO_MODE ? undefined : photo);
+      showToast(saved.status === "PENDING" ? "Đã lưu hồ sơ xe chờ duyệt." : "Đã lưu thông tin xe và giá thuê.");
       close();
       onSaved();
     } catch (error) {
@@ -163,7 +244,9 @@ function VehicleForm({ user, existing, close, onSaved }: { user: User; existing?
   }
 
   return <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
-    <h2 className="font-bold">{existing ? "Chỉnh sửa và gửi lại hồ sơ" : "Đăng ký xe cho thuê"}</h2>
+    <h2 ref={heading} tabIndex={-1} className="scroll-mt-20 font-bold">
+      {existing ? "Chỉnh sửa thông tin và giá thuê" : "Đăng ký xe cho thuê"}
+    </h2>
     {catalogError ? <div className="space-y-2 text-sm">
       <p className="text-rose-700" role="alert">{catalogError}</p>
       <button type="button" className={secondary} onClick={() => { setCatalogError(""); setAttempt((value) => value + 1); }}>Thử lại</button>
@@ -228,7 +311,9 @@ function VehicleForm({ user, existing, close, onSaved }: { user: User; existing?
             </label>)}
           </div>
         </fieldset>}
-        <button type="submit" className={primary} disabled={saving || catalog.models.length === 0}>{saving ? "Đang gửi..." : "Gửi duyệt"}</button>
+        <button type="submit" className={primary} disabled={saving || catalog.models.length === 0}>
+          {saving ? "Đang lưu..." : requiresReview ? "Gửi duyệt" : "Lưu thay đổi"}
+        </button>
         {catalog.models.length === 0 && <p className="text-sm text-slate-600">Danh mục chưa có dòng xe để chọn.</p>}
       </form>
     )}
@@ -303,14 +388,15 @@ function VehicleListing({ vehicle, user, onEdit, onUpdated }: { vehicle: Vehicle
     </div>
     {vehicle.rejectionReason && <p className="text-sm text-rose-700">Lý do từ chối: {vehicle.rejectionReason}</p>}
     <div className="flex flex-wrap gap-2">
+      <button type="button" className={secondary} disabled={working} onClick={onEdit}>Sửa xe và giá</button>
       {vehicle.status === "ACTIVE" && <>
         <Link href={`/vehicles/${vehicle.id}`} className={secondary}>Xem trang công khai</Link>
         <button type="button" className={secondary} aria-expanded={showSchedule} onClick={() => setShowSchedule(!showSchedule)}>Lịch cho thuê</button>
         <button type="button" className={secondary} disabled={working} onClick={() => run(() => updateHostVehicleStatus(user, vehicle.id, "MAINTENANCE"), "Đã chuyển xe sang bảo trì.")}>Chuyển bảo trì</button>
+        <button type="button" className={secondary} disabled={working} onClick={() => run(() => updateHostVehicleStatus(user, vehicle.id, "INACTIVE"), "Đã tạm dừng cho thuê xe.")}>Tạm dừng cho thuê</button>
       </>}
       {["MAINTENANCE", "INACTIVE"].includes(vehicle.status) &&
         <button type="button" className={primary} disabled={working} onClick={() => run(() => updateHostVehicleStatus(user, vehicle.id, "ACTIVE"), "Xe đã mở lại cho thuê.")}>Mở lại cho thuê</button>}
-      {vehicle.status === "REJECTED" && <button type="button" className={secondary} onClick={onEdit}>Sửa hồ sơ</button>}
     </div>
     {showSchedule && vehicle.status === "ACTIVE" && <section className="space-y-3 border-t border-slate-200 pt-3">
       <h3 className="text-sm font-semibold">Khóa lịch cho thuê theo giờ Việt Nam</h3>

@@ -46,8 +46,8 @@ public class BookingController {
 
     @GetMapping("/{id}")
     @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
-    public BookingResponse getMine(@AuthenticationPrincipal UserPrincipal principal, @PathVariable Long id) {
-        return bookingService.getMine(principal.user().getId(), id);
+    public BookingResponse getForParticipant(@AuthenticationPrincipal UserPrincipal principal, @PathVariable Long id) {
+        return bookingService.getForParticipant(principal.user(), id);
     }
 
     @PostMapping("/{id}/cancel")

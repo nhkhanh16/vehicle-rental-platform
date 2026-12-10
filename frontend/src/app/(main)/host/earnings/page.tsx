@@ -110,7 +110,7 @@ export default function HostEarningsPage() {
           <p className="mt-1 text-xl font-bold text-amber-700">{formatVND(pendingTotal)}</p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-medium text-slate-500">Đã chi trả</p>
+          <p className="text-xs font-medium text-slate-500">Đã ghi nhận quyết toán</p>
           <p className="mt-1 text-xl font-bold text-sky-700">{formatVND(completedTotal)}</p>
         </div>
       </div>
@@ -159,7 +159,7 @@ export default function HostEarningsPage() {
                     <td className="px-4 py-3 font-bold text-slate-900">{formatVND(item.payoutAmount)}</td>
                     <td className="px-4 py-3">
                       <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-semibold ${badge.className}`}>
-                        {badge.label}
+                        {item.payoutStatus === "COMPLETED" && item.payoutGateway === "VNPAY" ? "Hoàn tất mô phỏng" : badge.label}
                       </span>
                       {item.gatewayTransactionId && (
                         <p className="mt-1 font-mono text-[11px] text-slate-500">

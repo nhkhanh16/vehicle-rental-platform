@@ -13,6 +13,7 @@ import {
   createBooking,
   getBookingQuote,
   getBookingError,
+  getBookingEligibilityError,
 } from "@/services/bookingService";
 import { getVehicleById } from "@/services/vehicleService";
 import type { DeliveryType, Vehicle } from "@/types/rental";
@@ -148,8 +149,7 @@ function CheckoutForm({ searchParams }: { searchParams: URLSearchParams }) {
     );
   }
 
-  const eligibilityError = user && ((!['RENTER', 'HOST'].includes(user.role)) || user.id === vehicle.hostId || user.status !== "ACTIVE")
-    ? "Tài khoản này không thể đặt xe này." : null;
+  const eligibilityError = getBookingEligibilityError(user, vehicle);
   const missingPhone = Boolean(user && !/^0[0-9]{9}$/.test(user.phone ?? ""));
   const finalBookingError = eligibilityError || bookingError ||
     (missingPhone ? "Bạn cần có số điện thoại để đặt xe." : null);

@@ -25,6 +25,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -136,11 +137,14 @@ class VehicleApiTests {
                 .andExpect(status().isBadRequest());
 
         // Host edits own vehicle price
-        byte[] updatedPayload = buildVehiclePayload(model.getId(), feature.getId(), plate, 1100000);
+        var updatedPayload = (ObjectNode) jsonMapper.readTree(buildVehiclePayload(model.getId(), feature.getId(), plate, 1100000));
+        var pricing = (ObjectNode) updatedPayload.get("pricing");
+        pricing.put("deliveryFeePerKm", 0);
+        pricing.put("maxDeliveryKm", 0);
         mvc.perform(put(HOST_VEHICLES + "/" + vehicleId)
                         .header("Authorization", "Bearer " + hostToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(updatedPayload))
+                        .content(jsonMapper.writeValueAsBytes(updatedPayload)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.pricing.baseDailyPrice").value(1100000));
 
@@ -153,6 +157,22 @@ class VehicleApiTests {
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.reviewedById").isNumber());
 
+        // An approved vehicle can enable delivery while retaining its existing cover image.
+        pricing.put("deliveryFeePerKm", 12500);
+        pricing.put("maxDeliveryKm", 12);
+        var cover = (ObjectNode) updatedPayload.get("images").get(0);
+        cover.remove("isPrimary");
+        cover.put("primary", true);
+        mvc.perform(put(HOST_VEHICLES + "/" + vehicleId)
+                        .header("Authorization", "Bearer " + hostToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsBytes(updatedPayload)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.pricing.deliveryFeePerKm").value(12500))
+                .andExpect(jsonPath("$.pricing.maxDeliveryKm").value(12))
+                .andExpect(jsonPath("$.images[0].primary").value(true));
+
         // Guest can now find and view the approved vehicle
         mvc.perform(get(PUBLIC_VEHICLES + "/" + vehicleId))
                 .andExpect(status().isOk())
@@ -163,6 +183,7 @@ class VehicleApiTests {
                 .andExpect(jsonPath("$.reviewedById").doesNotExist())
                 .andExpect(jsonPath("$.images.length()").value(1))
                 .andExpect(jsonPath("$.images[0].imageCategory").value("EXTERIOR"))
+                .andExpect(jsonPath("$.pricing.maxDeliveryKm").value(12))
                 .andExpect(jsonPath("$.pricing.baseDailyPrice").value(1100000));
 
         mvc.perform(get(PUBLIC_VEHICLES)
@@ -357,9 +378,8 @@ class VehicleApiTests {
     private User createUser(UserRole role) {
         String phone = "09" + String.format("%08d", PHONE_SEQ.incrementAndGet());
         Account account = accounts.save(new Account(phone, passwordEncoder.encode(PASSWORD)));
-        User user = new User(account, "Vehicle Tester", null, null);
         Role dbRole = roles.findByName(role.name()).orElseThrow();
-        user.addRole(dbRole);
+        User user = new User(account, "Vehicle Tester", null, null, dbRole);
         return users.saveAndFlush(user);
     }
 

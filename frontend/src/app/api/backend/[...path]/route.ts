@@ -23,7 +23,6 @@ function isAllowed(path: string, method: string) {
         "auth/me",
         "health",
         "payments/config",
-        "payments/pending",
         "payments/vnpay/return",
         "payments/host/earnings",
         "admin/payments/summary",
@@ -50,7 +49,7 @@ function isAllowed(path: string, method: string) {
     case "PATCH":
       return new RegExp(`^(?:admin/(?:users|promotions)/${id}/status|admin/kyc-documents/${id}/review|admin/vehicles/${id}/review|host/vehicles/${id}/status|notifications/${id}/read|notifications/read-all)$`).test(path);
     case "PUT":
-      return path === "users/me/profile" || new RegExp(`^(?:(?:car-models|features|host/vehicles)/${id})$`).test(path);
+      return path === "users/me/profile" || new RegExp(`^(?:car-models|features|host/vehicles|admin/users)/${id}$`).test(path);
     case "DELETE":
       return new RegExp(`^(?:(?:car-models|features)/${id}|host/vehicles/${id}/availability-blocks/${id})$`).test(path);
     case "POST":
@@ -60,13 +59,13 @@ function isAllowed(path: string, method: string) {
         "auth/google",
         "auth/register",
         "admin/promotions",
+        "admin/users",
         "auth/logout",
         "car-models",
         "features",
         "users/me/kyc-documents",
-        "payments",
-        "payments/mock",
         "payments/vnpay",
+        "users/me/host-enrollment",
         "payments/host/payout-requests",
         "bookings/quote",
         "bookings",
@@ -76,7 +75,7 @@ function isAllowed(path: string, method: string) {
         "ai/conversations",
         "ai/chat",
       ].includes(path) ||
-        new RegExp(`^(?:payments/${id}/mock-confirm|admin/payments/transactions/${id}/(?:approve|vnpay)|host/bookings/${id}/cancel|bookings/${id}/(?:cancel|contract|contract/sign|handovers|handovers/${id}/confirm|reviews)|host/vehicles/${id}/availability-blocks)$`).test(path);
+        new RegExp(`^(?:admin/payments/transactions/${id}/(?:approve|vnpay)|host/bookings/${id}/cancel|bookings/${id}/(?:cancel|contract|contract/sign|handovers|handovers/${id}/confirm|reviews)|host/vehicles/${id}/availability-blocks)$`).test(path);
     default:
       return false;
   }
@@ -135,7 +134,7 @@ async function handleRequest(request: NextRequest, context: { params: Promise<{ 
     const rawContentType = request.headers.get("content-type") ?? "";
     const contentType = rawContentType.split(";")[0].trim().toLowerCase();
     const bodylessAction = method === "POST" && !contentType &&
-      new RegExp(`^(?:payments/${id}/mock-confirm|admin/payments/transactions/${id}/(?:approve|vnpay)|host/bookings/${id}/cancel|bookings/${id}/(?:cancel|contract/sign|handovers/${id}/confirm))$`).test(path);
+      new RegExp(`^(?:admin/payments/transactions/${id}/(?:approve|vnpay)|host/bookings/${id}/cancel|bookings/${id}/(?:cancel|contract/sign|handovers/${id}/confirm))$`).test(path);
     if (bodylessAction || (method === "PATCH" && isNotification && !contentType) ||
         (method === "POST" && path === "ai/conversations" && !contentType)) {
       body = undefined;

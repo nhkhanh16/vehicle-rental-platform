@@ -15,7 +15,6 @@ export interface User {
   deliveryAddress?: string | null;
   authProvider: AuthProvider;
   role: UserRole;
-  roles?: UserRole[];
   status: UserStatus;
   reputationScore: number;
   createdAt: string;

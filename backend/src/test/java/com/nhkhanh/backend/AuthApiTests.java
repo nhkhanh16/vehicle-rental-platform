@@ -84,6 +84,7 @@ class AuthApiTests {
                 .andExpect(jsonPath("$.phone").value(phone))
                 .andExpect(jsonPath("$.fullName").value("Nguyễn Văn A"))
                 .andExpect(jsonPath("$.role").value("RENTER"))
+                .andExpect(jsonPath("$.roles.length()").value(1))
                 .andExpect(jsonPath("$.passwordHash").doesNotExist());
 
         User user = users.findByPhoneWithAuthDetails(phone).orElseThrow();
@@ -99,7 +100,7 @@ class AuthApiTests {
     }
 
     @Test
-    void rejectsPasswordMismatchPublicAdminRegistrationAndDuplicatePhone() throws Exception {
+    void rejectsPasswordMismatchPublicRoleSelectionAndDuplicatePhone() throws Exception {
         String phone = nextPhone();
         register(Map.of(
                 "phone", phone,
@@ -110,9 +111,57 @@ class AuthApiTests {
 
         register(phone, "ADMIN").andExpect(status().isBadRequest());
         register(phone, "STAFF").andExpect(status().isBadRequest());
-        register(phone, "HOST").andExpect(status().isCreated())
-                .andExpect(jsonPath("$.role").value("HOST"));
+        register(phone, "HOST").andExpect(status().isBadRequest());
+        register(phone, "RENTER").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.role").value("RENTER"))
+                .andExpect(jsonPath("$.roles.length()").value(1))
+                .andExpect(jsonPath("$.roles[0]").value("RENTER"));
         register(phone, "RENTER").andExpect(status().isConflict());
+    }
+
+    @Test
+    void renterEntersHostInformationAndUsesBothFeaturesWithTheSameSession() throws Exception {
+        String path = "/api/v1/users/me/host-enrollment";
+        User renter = createUser(UserRole.RENTER);
+        String token = "Bearer " + login(renter.getPhone());
+        String admin = "Bearer " + adminLogin(createUser(UserRole.ADMIN).getPhone());
+        String otherPhone = createUser(UserRole.RENTER).getPhone();
+        String vehicles = "/api/v1/host/vehicles";
+        byte[] profile = jsonMapper.writeValueAsBytes(Map.of(
+                "fullName", "New host", "phone", renter.getPhone(), "deliveryAddress", "18 Nguyen Trai"));
+
+        mvc.perform(get(vehicles).header("Authorization", token)).andExpect(status().isForbidden());
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(profile))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post(path).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content(profile))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(path).header("Authorization", token).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(path).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsBytes(Map.of(
+                                "fullName", "Invalid host", "phone", otherPhone, "deliveryAddress", "18 Nguyen Trai"))))
+                .andExpect(status().isConflict());
+        mvc.perform(get(AUTH + "/me").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("RENTER"));
+
+        mvc.perform(post(path).header("Authorization", token).contentType(MediaType.APPLICATION_JSON).content(profile))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(renter.getId()))
+                .andExpect(jsonPath("$.roles[0]").value("HOST"))
+                .andExpect(jsonPath("$.roles.length()").value(1))
+                .andExpect(jsonPath("$.deliveryAddress").value("18 Nguyen Trai"));
+        entityManager.clear();
+
+        mvc.perform(post(path).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsBytes(Map.of(
+                                "fullName", "Stale form", "phone", otherPhone, "deliveryAddress", "Different address"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value("New host"))
+                .andExpect(jsonPath("$.deliveryAddress").value("18 Nguyen Trai"));
+        mvc.perform(get(vehicles).header("Authorization", token))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/bookings").header("Authorization", token))
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -131,6 +180,78 @@ class AuthApiTests {
         adminLoginRequest(host.getPhone()).andExpect(status().isForbidden());
         adminLoginRequest(staff.getPhone()).andExpect(status().isOk());
         adminLoginRequest(admin.getPhone()).andExpect(status().isOk());
+    }
+
+    @Test
+    void adminCreatesAndEditsAccountsWithOneRole() throws Exception {
+        String url = "/api/v1/admin/users";
+        String token = adminLogin(createUser(UserRole.ADMIN).getPhone());
+        String phone = nextPhone();
+        byte[] create = jsonMapper.writeValueAsBytes(Map.of(
+                "fullName", "New host", "phone", phone, "password", PASSWORD, "role", "HOST"));
+
+        var created = mvc.perform(post(url).header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(create))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.role").value("HOST"))
+                .andExpect(jsonPath("$.roles.length()").value(1))
+                .andExpect(jsonPath("$.passwordHash").doesNotExist())
+                .andReturn().getResponse();
+        long id = jsonMapper.readTree(created.getContentAsByteArray()).path("id").asLong();
+        String hostToken = login(phone);
+        String updatedPhone = nextPhone();
+        byte[] update = jsonMapper.writeValueAsBytes(Map.of(
+                "fullName", "Updated renter", "phone", updatedPhone, "email", "updated@example.test", "role", "RENTER"));
+
+        mvc.perform(post(url).header("Authorization", "Bearer " + hostToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(create))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(url + "/" + id).header("Authorization", "Bearer " + hostToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(update))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(url + "/" + id).header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(update))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("updated@example.test"))
+                .andExpect(jsonPath("$.roles.length()").value(1))
+                .andExpect(jsonPath("$.roles[0]").value("RENTER"));
+
+        entityManager.clear();
+        loginRequest(phone).andExpect(status().isUnauthorized());
+        loginRequest(updatedPhone).andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.fullName").value("Updated renter"))
+                .andExpect(jsonPath("$.user.role").value("RENTER"));
+        mvc.perform(get(AUTH + "/me").header("Authorization", "Bearer " + hostToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("RENTER"));
+    }
+
+    @Test
+    void adminCannotCreateAccountWithDuplicatePhone() throws Exception {
+        String token = adminLogin(createUser(UserRole.ADMIN).getPhone());
+        String registeredPhone = createUser(UserRole.HOST).getPhone();
+
+        mvc.perform(post("/api/v1/admin/users").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(jsonMapper.writeValueAsBytes(Map.of(
+                                "fullName", "Duplicate phone", "phone", registeredPhone, "password", PASSWORD, "role", "HOST"))))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void adminCanEditProfileButCannotChangeRoleOfHostWithVehicles() throws Exception {
+        String token = adminLogin(createUser(UserRole.ADMIN).getPhone());
+        User host = users.findByPhoneWithAuthDetails("0900000003").orElseThrow();
+        String url = "/api/v1/admin/users/" + host.getId();
+
+        mvc.perform(put(url).header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(jsonMapper.writeValueAsBytes(Map.of(
+                                "fullName", "Renamed host", "phone", host.getPhone(), "role", "HOST"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value("Renamed host"));
+        mvc.perform(put(url).header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(jsonMapper.writeValueAsBytes(Map.of(
+                                "fullName", "Renamed host", "phone", host.getPhone(), "role", "RENTER"))))
+                .andExpect(status().isConflict());
     }
 
     @Test
@@ -172,6 +293,22 @@ class AuthApiTests {
                 .andExpect(jsonPath("$.user.avatarUrl").isEmpty())
                 .andReturn().getResponse();
         assertThat(secondResponse.getStatus()).isEqualTo(200);
+
+        mvc.perform(post("/api/v1/users/me/host-enrollment").contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", "Bearer " + firstLogin.path("accessToken").asText())
+                        .content(jsonMapper.writeValueAsBytes(Map.of(
+                                "fullName", "Edited renter", "phone", phone, "deliveryAddress", "18 Nguyen Trai"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(firstUserId))
+                .andExpect(jsonPath("$.role").value("HOST"))
+                .andExpect(jsonPath("$.email").value("contact@example.test"));
+        entityManager.clear();
+
+        mvc.perform(post(AUTH + "/google").contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsBytes(Map.of("idToken", "valid-google-token"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.id").value(firstUserId))
+                .andExpect(jsonPath("$.user.role").value("HOST"));
     }
 
     @Test
@@ -305,9 +442,8 @@ class AuthApiTests {
     private User createUser(UserRole role) {
         String phone = nextPhone();
         Account account = accounts.save(new Account(phone, passwordEncoder.encode(PASSWORD)));
-        User user = new User(account, "Auth Test", null, null);
         Role dbRole = roles.findByName(role.name()).orElseThrow();
-        user.addRole(dbRole);
+        User user = new User(account, "Auth Test", null, null, dbRole);
         return users.saveAndFlush(user);
     }
 

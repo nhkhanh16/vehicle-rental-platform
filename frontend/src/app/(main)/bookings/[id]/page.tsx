@@ -11,7 +11,7 @@ import { useToast } from "@/components/providers/ToastProvider";
 import {
   canCancelBooking, cancelBooking, confirmHandover, createContract, createReview,
   createVnpayPayment, getBookingDetails, getBookingRole, getHandoverType, getPaymentConfig,
-  quickMockPayment, saveHandover, signContract,
+  saveHandover, signContract,
 } from "@/services/bookingService";
 import type { BookingDetail } from "@/services/bookingService";
 import type { User } from "@/types/rental";
@@ -78,7 +78,7 @@ function BookingManager({ user, detail }: { user: User; detail: BookingDetail })
   const [currentReview, setCurrentReview] = useState(review);
   const [updating, setUpdating] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
-  const [vnpayEnabled, setVnpayEnabled] = useState(false);
+  const [vnpayEnabled, setVnpayEnabled] = useState<boolean>();
   const [payingVnpay, setPayingVnpay] = useState(false);
   const [elapsedDeadline, setElapsedDeadline] = useState<number>();
   const deadline = booking.holdExpiresAt ? rentalTime(booking.holdExpiresAt) : NaN;
@@ -115,7 +115,7 @@ function BookingManager({ user, detail }: { user: User; detail: BookingDetail })
     setPayingVnpay(true);
     try {
       const res = await createVnpayPayment(booking.id);
-      window.location.href = res.paymentUrl;
+      window.location.assign(res.paymentUrl);
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Không tạo được liên kết thanh toán VNPay.", "error");
       await refreshAfterPaymentError();
@@ -123,17 +123,6 @@ function BookingManager({ user, detail }: { user: User; detail: BookingDetail })
     }
   }
 
-  function handleQuickMockPayment() {
-    if (!canStartPayment()) return;
-    void run(async () => {
-      try {
-        await quickMockPayment(booking.id);
-      } catch (error) {
-        await refreshAfterPaymentError();
-        throw error;
-      }
-    }, "Đã thanh toán cọc nhanh (Test) và xác nhận đơn.");
-  }
   const expiredHold = isAwaitingDeposit && !canPayDeposit;
   const statusMeta = expiredHold
     ? { label: "Hết hạn giữ chỗ", className: "bg-slate-100 text-slate-700" }
@@ -206,8 +195,8 @@ function BookingManager({ user, detail }: { user: User; detail: BookingDetail })
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8">
-      <Link href="/bookings" className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900">
-        <ArrowLeft className="h-4 w-4" /> Chuyến đi của tôi
+      <Link href={role === "HOST" ? "/bookings?view=host" : "/bookings"} className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900">
+        <ArrowLeft className="h-4 w-4" /> {role === "HOST" ? "Đơn khách thuê" : "Chuyến đi của tôi"}
       </Link>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5">
@@ -259,26 +248,18 @@ function BookingManager({ user, detail }: { user: User; detail: BookingDetail })
           role === "RENTER" ? (
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
               <p>Thanh toán cọc {formatVND(booking.onlineHoldAmount)} trước {formatDateTime(booking.holdExpiresAt ?? "")}.</p>
-              <div className="flex flex-wrap gap-2">
-                {vnpayEnabled && (
-                  <button
-                    type="button"
-                    disabled={payingVnpay || updating}
-                    onClick={handleVnpayCheckout}
-                    className={buttonClass}
-                  >
-                    {payingVnpay ? "Đang chuyển sang VNPay..." : "Thanh toán cọc qua VNPay"}
-                  </button>
-                )}
+              {vnpayEnabled ? (
                 <button
                   type="button"
                   disabled={payingVnpay || updating}
-                  onClick={handleQuickMockPayment}
-                  className="rounded-xl border border-emerald-700 bg-white px-3.5 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+                  onClick={handleVnpayCheckout}
+                  className={contractButtonClass}
                 >
-                  Thanh toán nhanh (Test)
+                  {payingVnpay ? "Đang chuyển sang VNPay..." : "Thanh toán cọc qua VNPay"}
                 </button>
-              </div>
+              ) : (
+                <p role="status">{vnpayEnabled === undefined ? "Đang kiểm tra cấu hình VNPay…" : "VNPay hiện chưa khả dụng."}</p>
+              )}
             </div>
           ) : (
             <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
@@ -291,7 +272,7 @@ function BookingManager({ user, detail }: { user: User; detail: BookingDetail })
             {confirmCancel ? <>
               <p>Hủy đơn và giải phóng lịch giữ xe?</p>
               <button type="button" disabled={updating} className="font-semibold text-rose-700 underline disabled:opacity-50"
-                onClick={() => run(() => cancelBooking(booking.id, user), "Đã hủy đơn đặt xe.")}>Xác nhận hủy đơn</button>
+                onClick={() => run(() => cancelBooking(booking, user), "Đã hủy đơn đặt xe.")}>Xác nhận hủy đơn</button>
               <button type="button" disabled={updating} onClick={() => setConfirmCancel(false)}>Giữ đơn</button>
             </> : <button type="button" className="font-semibold text-rose-700 underline" onClick={() => setConfirmCancel(true)}>Hủy đơn</button>}
           </div>

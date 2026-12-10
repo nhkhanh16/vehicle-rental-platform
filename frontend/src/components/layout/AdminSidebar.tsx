@@ -22,7 +22,7 @@ const menuItems = [
   { href: "/admin/car-models", label: "Dòng xe", icon: Car, adminOnly: true },
   { href: "/admin/features", label: "Tiện nghi", icon: Sparkles, adminOnly: true },
   { href: "/admin/vehicles", label: "Duyệt xe", icon: CarFront },
-  { href: "/admin/kyc", label: "Duyệt KYC", icon: FileCheck2 },
+  { href: "/admin/kyc", label: "Giấy tờ cá nhân", icon: FileCheck2 },
   { href: "/admin/promotions", label: "Khuyến mãi", icon: Tag, adminOnly: true },
 ];
 

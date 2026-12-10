@@ -1,5 +1,6 @@
 package com.nhkhanh.backend.controller;
 
+import com.nhkhanh.backend.dto.HostEnrollmentRequest;
 import com.nhkhanh.backend.dto.UserProfileRequest;
 import com.nhkhanh.backend.dto.UserResponse;
 import com.nhkhanh.backend.exception.ResourceNotFoundException;
@@ -21,6 +22,12 @@ import org.springframework.web.multipart.MultipartFile;
 public class UserProfileController {
     private final UserProfileService profiles;
     private final VehicleImageStorage images;
+
+    @PostMapping("/host-enrollment")
+    public UserResponse enrollHost(@AuthenticationPrincipal UserPrincipal principal,
+                                   @Valid @RequestBody HostEnrollmentRequest request) {
+        return profiles.enrollHost(principal.user().getId(), request);
+    }
 
     @PutMapping(value = "/profile", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public UserResponse update(@AuthenticationPrincipal UserPrincipal principal,

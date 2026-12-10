@@ -10,7 +10,6 @@ import { useToast } from "@/components/providers/ToastProvider";
 import { DEMO_MODE } from "@/services/demoMode";
 import { DEMO_PASSWORD } from "@/services/demoAccounts";
 import { SEED_USERS } from "@/data/seed";
-import type { User } from "@/types/rental";
 
 const USER_DEMO_ACCOUNTS = SEED_USERS.filter(
   (account) => account.role === "RENTER" || account.role === "HOST"
@@ -31,8 +30,8 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
 
   const navigateAfterLogin = useCallback(
-    (loggedIn: User) => {
-      showToast(`Chào mừng ${loggedIn.fullName} quay trở lại!`);
+    (fullName: string) => {
+      showToast(`Chào mừng ${fullName} quay trở lại!`);
       const next = new URLSearchParams(window.location.search).get("next");
       if (
         next &&
@@ -41,8 +40,6 @@ export default function LoginPage() {
         )
       ) {
         router.replace(next);
-      } else if (loggedIn.role === "HOST") {
-        router.replace("/host/vehicles");
       } else {
         router.replace("/");
       }
@@ -56,7 +53,7 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       const loggedIn = await login(loginPhone.trim(), loginPassword);
-      navigateAfterLogin(loggedIn);
+      navigateAfterLogin(loggedIn.fullName);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Đăng nhập thất bại");
     } finally {
@@ -71,7 +68,7 @@ export default function LoginPage() {
       setSubmitting(true);
       try {
         const loggedIn = await loginGoogle(idToken);
-        navigateAfterLogin(loggedIn);
+        navigateAfterLogin(loggedIn.fullName);
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "Đăng nhập Google thất bại"
@@ -190,7 +187,7 @@ export default function LoginPage() {
                 }
                 className="rounded-lg border border-slate-300 px-2 py-2 text-sm hover:bg-slate-50 disabled:opacity-50"
               >
-                {DEMO_LABELS[account.role]}
+                {account.role === "RENTER" ? account.fullName : DEMO_LABELS[account.role]}
               </button>
             ))}
           </div>

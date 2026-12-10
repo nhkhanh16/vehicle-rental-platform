@@ -63,10 +63,13 @@ export default function Navbar() {
 
   const accountLinks = [];
   if (navUser?.role === "RENTER" || navUser?.role === "HOST") {
-    accountLinks.push({ href: "/bookings", label: "Chuyến đi" });
+    accountLinks.push(
+      { href: "/bookings", label: "Chuyến đi của tôi" },
+      { href: "/host/vehicles", label: "Xe của tôi" },
+    );
   }
   if (navUser?.role === "HOST") {
-    accountLinks.push({ href: "/host/vehicles", label: "Chủ xe" }, { href: "/host/earnings", label: "Doanh thu" });
+    accountLinks.push({ href: "/host/earnings", label: "Doanh thu" });
   }
   if (navUser?.role === "ADMIN" || navUser?.role === "STAFF") {
     accountLinks.push({ href: "/admin", label: "Quản trị" });

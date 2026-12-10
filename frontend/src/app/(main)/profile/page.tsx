@@ -66,7 +66,7 @@ function Profile({ user }: { user: User }) {
       form.reset();
       setDocNumber("");
       setExpiryDate("");
-      showToast("Đã gửi hồ sơ xác minh.");
+      showToast("Đã gửi giấy tờ cá nhân để xác minh.");
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Không thể gửi hồ sơ.", "error");
     } finally {
@@ -106,7 +106,7 @@ function Profile({ user }: { user: User }) {
       >
         <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
           <FileCheck2 className="h-4 w-4 text-emerald-600" />
-          <span>Xác minh giấy tờ (CCCD / Bằng lái xe)</span>
+          <span>Giấy tờ cá nhân (CCCD / Bằng lái xe)</span>
         </h2>
 
         <p className="mt-2 text-sm text-slate-600">
@@ -169,7 +169,7 @@ function Profile({ user }: { user: User }) {
           className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500"
         >
           <Upload className="h-4 w-4" />
-          <span>{saving ? "Đang gửi..." : "Gửi hồ sơ xác minh"}</span>
+          <span>{saving ? "Đang gửi..." : "Gửi giấy tờ để xác minh"}</span>
         </button>
       </form>}
 
@@ -178,7 +178,7 @@ function Profile({ user }: { user: User }) {
         {documentsError && <p role="alert" className="mt-2 text-sm text-rose-700">Không tải được hồ sơ. {documentsError}</p>}
         {docs.length === 0 ? (
           <p className="mt-2 text-sm text-slate-500">
-            Bạn chưa nộp giấy tờ xác minh nào.
+            Bạn chưa nộp giấy tờ cá nhân nào.
           </p>
         ) : (
           <div className="mt-3 space-y-3">

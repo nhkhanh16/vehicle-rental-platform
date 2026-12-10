@@ -21,79 +21,54 @@ VALUES
     ('0900000001', NULLIF('${demo_password_hash}', ''), 'ACTIVE'),
     ('0900000002', NULLIF('${demo_password_hash}', ''), 'ACTIVE'),
     ('0900000003', NULLIF('${demo_password_hash}', ''), 'ACTIVE'),
-    ('0900000004', NULLIF('${demo_password_hash}', ''), 'ACTIVE')
+    ('0900000004', NULLIF('${demo_password_hash}', ''), 'ACTIVE'),
+    ('0900000005', NULLIF('${demo_password_hash}', ''), 'ACTIVE'),
+    ('0900000006', NULLIF('${demo_password_hash}', ''), 'ACTIVE'),
+    ('0900000007', NULLIF('${demo_password_hash}', ''), 'ACTIVE')
 ON CONFLICT (phone) WHERE phone IS NOT NULL DO NOTHING;
 
 
 -- =========================================================
--- 2. SEED USER PROFILES
+-- 2. SEED ROLES AND USER PROFILES
 -- =========================================================
 -- Each account has one corresponding user profile.
 -- Existing account records are reused through phone lookup.
+-- 0900000007 starts without bookings or vehicles to demonstrate host enrollment.
+
+INSERT INTO roles (name)
+VALUES ('RENTER'), ('HOST'), ('STAFF'), ('ADMIN')
+ON CONFLICT (name) DO NOTHING;
 
 INSERT INTO users (
     account_id,
+    role_id,
     full_name,
     contact_email,
     delivery_address
 )
 SELECT
     account.id,
+    role.id,
     demo.full_name,
     demo.email,
     demo.delivery_address
 FROM (
     VALUES
-        ('0900000001', 'Quản trị GoRide', 'admin@goride.test', NULL),
-        ('0900000002', 'Nhân viên GoRide', 'staff@goride.test', NULL),
-        ('0900000003', 'Chủ xe GoRide', 'host@goride.test', '135 Nam Kỳ Khởi Nghĩa, Quận 1, TP. Hồ Chí Minh'),
-        ('0900000004', 'Khách thuê GoRide', 'renter@goride.test', '18 Nguyễn Trãi, Quận 1, TP. Hồ Chí Minh')
-) AS demo (phone, full_name, email, delivery_address)
+        ('0900000001', 'ADMIN', 'Quản trị GoRide', 'admin@goride.test', NULL),
+        ('0900000002', 'STAFF', 'Nhân viên GoRide', 'staff@goride.test', NULL),
+        ('0900000003', 'HOST', 'Chủ xe GoRide', 'thienchaukhai1@gmail.com', '135 Nam Kỳ Khởi Nghĩa, Quận 1, TP. Hồ Chí Minh'),
+        ('0900000004', 'RENTER', 'Khách thuê GoRide', 'thienchaukhai3@gmail.com', '18 Nguyễn Trãi, Quận 1, TP. Hồ Chí Minh'),
+        ('0900000005', 'HOST', 'Chủ xe Minh Anh', 'host2@goride.test', 'Điểm nhận xe demo, Hoàn Kiếm, Hà Nội'),
+        ('0900000006', 'HOST', 'Chủ xe Hải Nam', 'host3@goride.test', 'Điểm nhận xe demo, Hải Châu, Đà Nẵng'),
+        ('0900000007', 'RENTER', 'Khách thuê Linh Anh', NULL, NULL)
+) AS demo (phone, role_name, full_name, email, delivery_address)
 JOIN accounts account ON account.phone = demo.phone
+JOIN roles role ON role.name = demo.role_name
 ON CONFLICT (account_id) DO NOTHING;
 
 
 -- =========================================================
--- 3. SEED ROLES
--- =========================================================
-
-INSERT INTO roles (name)
-VALUES
-    ('RENTER'),
-    ('HOST'),
-    ('STAFF'),
-    ('ADMIN')
-ON CONFLICT (name) DO NOTHING;
-
-
--- =========================================================
--- 4. ASSIGN ROLES TO USERS
--- =========================================================
--- Admin  : ADMIN
--- Staff  : STAFF
--- Host   : RENTER + HOST
--- Renter : RENTER
-
-INSERT INTO user_roles (user_id, role_id)
-SELECT
-    user_profile.id,
-    role.id
-FROM (
-    VALUES
-        ('0900000001', 'ADMIN'),
-        ('0900000002', 'STAFF'),
-        ('0900000003', 'RENTER'),
-        ('0900000003', 'HOST'),
-        ('0900000004', 'RENTER')
-) AS demo (phone, role_name)
-JOIN accounts account ON account.phone = demo.phone
-JOIN users user_profile ON user_profile.account_id = account.id
-JOIN roles role ON role.name = demo.role_name
-ON CONFLICT (user_id, role_id) DO NOTHING;
-
-
--- =========================================================
--- 5. SEED CAR MODELS
+-- 3. SEED CAR MODELS
 -- =========================================================
 
 INSERT INTO car_models (
@@ -124,7 +99,7 @@ DO NOTHING;
 
 
 -- =========================================================
--- 6. SEED FEATURES
+-- 4. SEED FEATURES
 -- =========================================================
 
 INSERT INTO features (code, name)
@@ -139,11 +114,16 @@ ON CONFLICT (code) DO NOTHING;
 
 
 -- =========================================================
--- 7. SEED VEHICLES
+-- 5. SEED VEHICLES
 -- =========================================================
--- host_id and reviewed_by still reference users.id.
--- Role checking is now performed through user_roles.
+-- Seed vehicles share the pickup address and coordinates of their host.
 
+WITH host_locations (phone, city, district, lat, lng) AS (
+    VALUES
+        ('0900000003', 'TP. Hồ Chí Minh', 'Quận 1', 10.7769, 106.7009),
+        ('0900000005', 'Hà Nội', 'Hoàn Kiếm', 21.0285, 105.8542),
+        ('0900000006', 'Đà Nẵng', 'Hải Châu', 16.0544, 108.2022)
+)
 INSERT INTO vehicles (
     host_id,
     model_id,
@@ -167,11 +147,11 @@ SELECT
     demo.year,
     demo.color,
     demo.description,
-    demo.lat,
-    demo.lng,
-    demo.address,
-    demo.district,
-    demo.city,
+    location.lat,
+    location.lng,
+    host.delivery_address,
+    location.district,
+    location.city,
     demo.odo,
     demo.status,
     CASE
@@ -179,100 +159,43 @@ SELECT
     END
 FROM (
     VALUES
-        (
-            'GORIDE-DEMO-01',
-            'Toyota',
-            'Vios',
-            'GASOLINE',
-            2023,
-            'Trắng',
-            'Xe demo để thử tìm kiếm và đặt xe.',
-            10.7769,
-            106.7009,
-            'Điểm nhận xe demo, Quận 1',
-            'Quận 1',
-            'TP. Hồ Chí Minh',
-            28000,
-            'ACTIVE'
-        ),
-        (
-            'GORIDE-DEMO-02',
-            'Mazda',
-            'CX-5',
-            'GASOLINE',
-            2024,
-            'Trắng',
-            'SUV demo cho chuyến đi cuối tuần.',
-            21.0285,
-            105.8542,
-            'Điểm nhận xe demo, Hoàn Kiếm',
-            'Hoàn Kiếm',
-            'Hà Nội',
-            18500,
-            'ACTIVE'
-        ),
-        (
-            'GORIDE-DEMO-03',
-            'Mitsubishi',
-            'Xpander',
-            'GASOLINE',
-            2024,
-            'Bạc',
-            'Xe demo đang đợi duyệt.',
-            16.0544,
-            108.2022,
-            'Điểm nhận xe demo, Hải Châu',
-            'Hải Châu',
-            'Đà Nẵng',
-            9000,
-            'PENDING'
-        ),
-        ('GORIDE-DEMO-04', 'Honda', 'City', 'GASOLINE', 2024, 'Xanh dương',
-         'Sedan nhỏ gọn cho chuyến đi trong thành phố.', 10.8005, 106.6502,
-         'Điểm nhận xe demo, Tân Bình', 'Tân Bình', 'TP. Hồ Chí Minh', 14500, 'ACTIVE'),
-        ('GORIDE-DEMO-05', 'Kia', 'Seltos', 'GASOLINE', 2024, 'Trắng',
-         'SUV 5 chỗ cho chuyến đi ngắn ngày.', 21.0368, 105.8345,
-         'Điểm nhận xe demo, Ba Đình', 'Ba Đình', 'Hà Nội', 19200, 'ACTIVE'),
-        ('GORIDE-DEMO-06', 'Ford', 'Ranger', 'DIESEL', 2024, 'Xanh đậm',
-         'Xe bán tải có thùng chở hành lý.', 16.0485, 108.2168,
-         'Điểm nhận xe demo, Hải Châu', 'Hải Châu', 'Đà Nẵng', 24600, 'ACTIVE'),
-        ('GORIDE-DEMO-07', 'Hyundai', 'Accent', 'GASOLINE', 2024, 'Xám',
-         'Sedan 5 chỗ, nhận xe tại địa điểm của chủ xe.', 10.8016, 106.7118,
-         'Điểm nhận xe demo, Bình Thạnh', 'Bình Thạnh', 'TP. Hồ Chí Minh', 11000, 'ACTIVE'),
-        ('GORIDE-DEMO-08', 'VinFast', 'VF 8', 'ELECTRIC', 2024, 'Xanh lá',
-         'SUV điện 5 chỗ, có giao xe tận nơi.', 21.0367, 105.7906,
-         'Điểm nhận xe demo, Cầu Giấy', 'Cầu Giấy', 'Hà Nội', 12700, 'ACTIVE'),
-        ('GORIDE-DEMO-09', 'Suzuki', 'XL7', 'GASOLINE', 2024, 'Cam',
-         'Xe gia đình 7 chỗ đang chờ duyệt.', 16.0611, 108.2410,
-         'Điểm nhận xe demo, Sơn Trà', 'Sơn Trà', 'Đà Nẵng', 8350, 'PENDING'),
-        ('GORIDE-DEMO-10', 'Toyota', 'Corolla Cross', 'HYBRID', 2024, 'Xanh dương',
-         'SUV hybrid 5 chỗ, có giao xe tận nơi.', 10.8026, 106.7390,
-         'Điểm nhận xe demo, Thủ Đức', 'Thủ Đức', 'TP. Hồ Chí Minh', 13800, 'ACTIVE'),
-        ('GORIDE-DEMO-11', 'Hyundai', 'Santa Fe', 'DIESEL', 2024, 'Đen',
-         'SUV 7 chỗ cho chuyến đi gia đình.', 21.0110, 105.8286,
-         'Điểm nhận xe demo, Đống Đa', 'Đống Đa', 'Hà Nội', 18900, 'ACTIVE'),
-        ('GORIDE-DEMO-12', 'Honda', 'CR-V', 'GASOLINE', 2024, 'Bạc',
-         'SUV 7 chỗ, nhận xe tại địa điểm của chủ xe.', 16.0665, 108.2097,
-         'Điểm nhận xe demo, Hải Châu', 'Hải Châu', 'Đà Nẵng', 15400, 'ACTIVE'),
-        ('GORIDE-DEMO-13', 'VinFast', 'VF 5', 'ELECTRIC', 2024, 'Cam',
-         'Xe điện nhỏ gọn, có giao xe tận nơi.', 10.7585, 106.6711,
-         'Điểm nhận xe demo, Quận 5', 'Quận 5', 'TP. Hồ Chí Minh', 8600, 'ACTIVE'),
-        ('GORIDE-DEMO-14', 'MINI', 'Cooper', 'GASOLINE', 2024, 'Vàng',
-         'Hatchback 4 chỗ cho chuyến đi ngắn ngày.', 21.0570, 105.8150,
-         'Điểm nhận xe demo, Tây Hồ', 'Tây Hồ', 'Hà Nội', 10300, 'ACTIVE')
+        ('GORIDE-DEMO-01', '0900000003', 'Toyota', 'Vios', 'GASOLINE', 2023, 'Trắng',
+         'Xe demo để thử tìm kiếm và đặt xe.', 28000, 'ACTIVE'),
+        ('GORIDE-DEMO-02', '0900000005', 'Mazda', 'CX-5', 'GASOLINE', 2024, 'Trắng',
+         'SUV demo cho chuyến đi cuối tuần.', 18500, 'ACTIVE'),
+        ('GORIDE-DEMO-03', '0900000006', 'Mitsubishi', 'Xpander', 'GASOLINE', 2024, 'Bạc',
+         'Xe demo đang đợi duyệt.', 9000, 'PENDING'),
+        ('GORIDE-DEMO-04', '0900000003', 'Honda', 'City', 'GASOLINE', 2024, 'Xanh dương',
+         'Sedan nhỏ gọn cho chuyến đi trong thành phố.', 14500, 'ACTIVE'),
+        ('GORIDE-DEMO-05', '0900000005', 'Kia', 'Seltos', 'GASOLINE', 2024, 'Trắng',
+         'SUV 5 chỗ cho chuyến đi ngắn ngày.', 19200, 'ACTIVE'),
+        ('GORIDE-DEMO-06', '0900000006', 'Ford', 'Ranger', 'DIESEL', 2024, 'Xanh đậm',
+         'Xe bán tải có thùng chở hành lý.', 24600, 'ACTIVE'),
+        ('GORIDE-DEMO-07', '0900000003', 'Hyundai', 'Accent', 'GASOLINE', 2024, 'Xám',
+         'Sedan 5 chỗ, nhận xe tại địa điểm của chủ xe.', 11000, 'ACTIVE'),
+        ('GORIDE-DEMO-08', '0900000005', 'VinFast', 'VF 8', 'ELECTRIC', 2024, 'Xanh lá',
+         'SUV điện 5 chỗ, có giao xe tận nơi.', 12700, 'ACTIVE'),
+        ('GORIDE-DEMO-09', '0900000006', 'Suzuki', 'XL7', 'GASOLINE', 2024, 'Cam',
+         'Xe gia đình 7 chỗ đang chờ duyệt.', 8350, 'PENDING'),
+        ('GORIDE-DEMO-10', '0900000003', 'Toyota', 'Corolla Cross', 'HYBRID', 2024, 'Xanh dương',
+         'SUV hybrid 5 chỗ, có giao xe tận nơi.', 13800, 'ACTIVE'),
+        ('GORIDE-DEMO-11', '0900000005', 'Hyundai', 'Santa Fe', 'DIESEL', 2024, 'Đen',
+         'SUV 7 chỗ cho chuyến đi gia đình.', 18900, 'ACTIVE'),
+        ('GORIDE-DEMO-12', '0900000006', 'Honda', 'CR-V', 'GASOLINE', 2024, 'Bạc',
+         'SUV 7 chỗ, nhận xe tại địa điểm của chủ xe.', 15400, 'ACTIVE'),
+        ('GORIDE-DEMO-13', '0900000005', 'VinFast', 'VF 5', 'ELECTRIC', 2024, 'Cam',
+         'Xe điện nhỏ gọn, có giao xe tận nơi.', 8600, 'ACTIVE'),
+        ('GORIDE-DEMO-14', '0900000005', 'MINI', 'Cooper', 'GASOLINE', 2024, 'Vàng',
+         'Hatchback 4 chỗ cho chuyến đi ngắn ngày.', 10300, 'ACTIVE')
 ) AS demo (
     plate,
+    host_phone,
     brand,
     model_name,
     fuel_type,
     year,
     color,
     description,
-    lat,
-    lng,
-    address,
-    district,
-    city,
     odo,
     status
 )
@@ -281,22 +204,22 @@ JOIN car_models model
     AND model.model_name = demo.model_name
     AND model.transmission = 'AUTO'
     AND model.fuel_type = demo.fuel_type
+JOIN host_locations location ON location.phone = demo.host_phone
+JOIN accounts host_account ON host_account.phone = location.phone
 JOIN users host
-    ON host.contact_email = 'host@goride.test'
+    ON host.account_id = host_account.id
     AND EXISTS (
         SELECT 1
-        FROM user_roles ur
-        JOIN roles r ON r.id = ur.role_id
-        WHERE ur.user_id = host.id
+        FROM roles r
+        WHERE r.id = host.role_id
           AND r.name = 'HOST'
     )
 LEFT JOIN users admin
     ON admin.contact_email = 'admin@goride.test'
     AND EXISTS (
         SELECT 1
-        FROM user_roles ur
-        JOIN roles r ON r.id = ur.role_id
-        WHERE ur.user_id = admin.id
+        FROM roles r
+        WHERE r.id = admin.role_id
           AND r.name = 'ADMIN'
     )
 ON CONFLICT (license_plate) DO NOTHING;
@@ -316,7 +239,7 @@ JOIN vehicles vehicle ON vehicle.license_plate = seed.plate
 WHERE NOT EXISTS (SELECT 1 FROM vehicle_images image WHERE image.vehicle_id = vehicle.id);
 
 -- =========================================================
--- 8. SEED VEHICLE PRICING RULES
+-- 6. SEED VEHICLE PRICING RULES
 -- =========================================================
 
 INSERT INTO vehicle_pricing_rules (
@@ -359,7 +282,7 @@ ON CONFLICT (vehicle_id) DO NOTHING;
 
 
 -- =========================================================
--- 9. SEED VEHICLE FEATURES
+-- 7. SEED VEHICLE FEATURES
 -- =========================================================
 
 INSERT INTO vehicle_features (vehicle_id, feature_id)
@@ -406,7 +329,7 @@ ON CONFLICT (vehicle_id, feature_id) DO NOTHING;
 
 
 -- =========================================================
--- 10. SEED COMPLETED DEMO TRIPS
+-- 8. SEED COMPLETED DEMO TRIPS
 -- =========================================================
 -- Completed fixtures do not reserve vehicle availability or publish notifications.
 

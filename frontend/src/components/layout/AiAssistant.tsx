@@ -24,7 +24,7 @@ const WELCOME_MESSAGE: ChatMessage = {
   id: "welcome",
   role: "assistant",
   content:
-    "Xin chào! Tôi là Trợ lý AI của GoRide. Tôi có thể giúp bạn tìm xe theo nhu cầu, so sánh xe, kiểm tra giá thuê và giải đáp quy trình đặt xe, KYC hay chính sách hoàn cọc.",
+    "Xin chào! Tôi là Trợ lý AI của GoRide. Tôi có thể giúp bạn tìm và so sánh xe, kiểm tra giá thuê, hướng dẫn đặt xe, xác minh giấy tờ cá nhân và hoàn cọc.",
 };
 
 const QUICK_SUGGESTIONS = [

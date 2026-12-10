@@ -25,7 +25,7 @@ const TERMS = [
     title: "Hủy đơn và hoàn cọc",
     paragraphs: [
       "Với đơn đã đặt cọc và chưa bàn giao, hệ thống ghi nhận hoàn toàn bộ cọc nếu chủ xe hủy. Khi khách thuê hủy, hệ thống tính thời gian còn lại theo phút trọn vẹn và ghi nhận hoàn toàn bộ cọc nếu còn ít nhất 24 giờ 1 phút trước giờ nhận xe. Nếu hủy muộn hơn mốc này, hệ thống giữ lại cọc.",
-      "Trong phiên bản thử nghiệm, bản ghi hoàn cọc chỉ phản ánh trạng thái trong hệ thống. VNPay Sandbox và Thanh toán nhanh dùng để kiểm thử.",
+      "Trong phiên bản thử nghiệm, bản ghi hoàn cọc chỉ phản ánh trạng thái trong hệ thống. Các giao dịch đặt cọc thử dùng VNPay Sandbox.",
     ],
   },
   {

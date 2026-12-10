@@ -55,9 +55,8 @@ public class AuthService {
         }
         validatePasswordLength(request.password());
 
-        UserRole requestedRole = request.role() == null ? UserRole.RENTER : request.role();
-        if (requestedRole != UserRole.RENTER && requestedRole != UserRole.HOST) {
-            throw new IllegalArgumentException("Registration role must be RENTER or HOST");
+        if (request.role() != null && request.role() != UserRole.RENTER) {
+            throw new IllegalArgumentException("Hãy tạo tài khoản trước, sau đó vào Xe của tôi để đăng ký làm chủ xe.");
         }
 
         if (accountRepository.existsByPhone(request.phone())) {
@@ -65,11 +64,7 @@ public class AuthService {
         }
 
         Account account = new Account(request.phone(), passwordEncoder.encode(request.password()));
-        User user = new User(account, request.fullName(), null, null);
-        user.addRole(requireRole(UserRole.RENTER));
-        if (requestedRole == UserRole.HOST) {
-            user.addRole(requireRole(UserRole.HOST));
-        }
+        User user = new User(account, request.fullName(), null, null, requireRole(UserRole.RENTER));
 
         try {
             accountRepository.save(account);
@@ -151,8 +146,7 @@ public class AuthService {
                 ? null
                 : googleUser.avatarUrl().strip();
 
-        User user = new User(account, displayName, email, avatarUrl);
-        user.addRole(requireRole(UserRole.RENTER));
+        User user = new User(account, displayName, email, avatarUrl, requireRole(UserRole.RENTER));
 
         try {
             accountRepository.save(account);

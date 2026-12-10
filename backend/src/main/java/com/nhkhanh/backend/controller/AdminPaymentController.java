@@ -61,7 +61,7 @@ public class AdminPaymentController {
     }
 
     @PostMapping("/transactions/{txId}/vnpay")
-    @Operation(summary = "Tạo URL VNPay Sandbox để Admin chi trả cho chủ xe")
+    @Operation(summary = "Tạo URL VNPay Sandbox để mô phỏng quyết toán chủ xe")
     public VnpayCreateResponse createPayoutVnpay(
             @PathVariable Long txId,
             HttpServletRequest httpRequest) {
@@ -69,7 +69,7 @@ public class AdminPaymentController {
     }
 
     @GetMapping("/vnpay/return")
-    @Operation(summary = "Xác thực Return URL VNPay sau khi Admin chi trả chủ xe")
+    @Operation(summary = "Xác thực Return URL VNPay Sandbox cho lệnh quyết toán mô phỏng")
     public VnpayResultResponse verifyPayoutVnpayReturn(
             @AuthenticationPrincipal UserPrincipal principal,
             @RequestParam Map<String, String> params) {

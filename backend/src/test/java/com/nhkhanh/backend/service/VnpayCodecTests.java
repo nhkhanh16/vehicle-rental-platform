@@ -1,5 +1,6 @@
 package com.nhkhanh.backend.service;
 
+import com.nhkhanh.backend.config.VnpayProperties;
 import org.junit.jupiter.api.Test;
 
 import java.net.URI;
@@ -42,6 +43,21 @@ class VnpayCodecTests {
         );
         assertThat(VnpayCodec.verifySignature(params, SECRET)).isFalse();
         assertThat(VnpayCodec.verifySignature(Map.of("vnp_TmnCode", "4G4WWG69"), SECRET)).isFalse();
+    }
+
+    @Test
+    void demoPayoutRequiresSandboxPaymentUrl() {
+        var properties = new VnpayProperties();
+        properties.setTmnCode("TEST");
+        properties.setHashSecret(SECRET);
+        assertThat(properties.isPayoutSandboxConfigured()).isTrue();
+
+        properties.setPayUrl("https://sandbox.vnpayment.vn/paymentv2/vpcpay.html");
+        assertThat(properties.isPayoutSandboxConfigured()).isTrue();
+
+        properties.setPayUrl("https://pay.vnpay.vn/vpcpay.html");
+        assertThat(properties.isConfigured()).isTrue();
+        assertThat(properties.isPayoutSandboxConfigured()).isFalse();
     }
 
     private Map<String, String> parseQuery(String rawQuery) {

@@ -1,5 +1,7 @@
 package com.nhkhanh.backend.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonSetter;
 import com.nhkhanh.backend.entity.ImageCategory;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -27,4 +29,10 @@ public class VehicleImageRequest {
 
     @Min(value = 0, message = "Sort order must be non-negative")
     private Integer sortOrder;
+
+    @JsonSetter("isPrimary")
+    @JsonAlias("primary")
+    public void setPrimary(boolean primary) {
+        this.isPrimary = primary;
+    }
 }

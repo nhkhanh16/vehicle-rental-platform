@@ -37,7 +37,7 @@
 - Mỗi nhóm thao tác có một nút chính, đặt tên theo hành động như **Tìm xe**, **Tạo đơn đặt xe**, **Ký hợp đồng** hoặc **Gửi yêu cầu rút tiền**. Dùng `Link` cho điều hướng và `button` cho hành động. Khi đang gửi, cập nhật nhãn hoặc trạng thái chờ và khóa nút để tránh gửi lặp. Yêu cầu xác nhận trước khi hủy đơn hoặc duyệt chi, kèm hậu quả trực tiếp.
 - Mỗi trường có nhãn nhìn thấy được và liên kết với input. Trên giao diện công khai, ưu tiên vùng chạm khoảng 44 px cho điều khiển mới. Dùng `focus-visible` hoặc vòng focus tương phản cho mọi điều khiển, đặc biệt khi lớp CSS thay thế outline mặc định.
 - Chuẩn bị trạng thái **đang tải**, **trống**, **lỗi** và **thành công** cho thao tác lấy hoặc ghi dữ liệu. Khi có thể, giữ bộ lọc hoặc nội dung đã nhập để người dùng thử lại. Dùng `role="status"` cho cập nhật thường và `role="alert"` cho lỗi cần chú ý. Ưu tiên hệ thống toast hiện có nếu kết quả cần thông báo ở cấp trang.
-- Viết tiếng Việt có dấu, dùng nhãn nghiệp vụ thay cho mã enum. Dùng các hàm định dạng hiện có trong [format.ts](src/utils/format.ts) cho tiền và ngày giờ. Trên checkout và đơn thuê, trình bày riêng tiền thuê, phụ thu, phí giao, tiền cọc và phần trả trực tiếp. Lấy con số và trạng thái từ báo giá hoặc API đang được dùng. Các thao tác mô phỏng phải có nhãn rõ như **Thanh toán nhanh (Test)**.
+- Viết tiếng Việt có dấu, dùng nhãn nghiệp vụ thay cho mã enum. Dùng các hàm định dạng hiện có trong [format.ts](src/utils/format.ts) cho tiền và ngày giờ. Trên checkout và đơn thuê, trình bày riêng tiền thuê, phụ thu, phí giao, tiền cọc và phần trả trực tiếp. Lấy con số và trạng thái từ báo giá hoặc API đang được dùng. Các thao tác mô phỏng phải có nhãn rõ.
 
 ## Quản trị và modal
 

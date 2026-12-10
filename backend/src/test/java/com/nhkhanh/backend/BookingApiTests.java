@@ -1,6 +1,7 @@
 package com.nhkhanh.backend;
 
 import com.nhkhanh.backend.dto.AddressSuggestionResponse;
+import com.nhkhanh.backend.dto.VnpayCreateResponse;
 import com.nhkhanh.backend.entity.Account;
 import com.nhkhanh.backend.entity.BodyType;
 import com.nhkhanh.backend.entity.CarModel;
@@ -20,11 +21,14 @@ import com.nhkhanh.backend.repository.VehicleRepository;
 import com.nhkhanh.backend.security.JwtService;
 import com.nhkhanh.backend.service.GeoapifyService;
 import com.nhkhanh.backend.service.PaymentService;
+import com.nhkhanh.backend.service.VnpayCodec;
 import com.lowagie.text.pdf.PdfReader;
 import com.lowagie.text.pdf.parser.PdfTextExtractor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -53,6 +57,7 @@ import java.time.ZoneId;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executors;
@@ -74,13 +79,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {
-        "app.payment.simulation-enabled=true", "app.notifications.relay-enabled=false",
-        "app.payment.vnpay.tmn-code=TEST", "app.payment.vnpay.hash-secret=local-test-secret"
+        "app.notifications.relay-enabled=false",
+        "app.payment.vnpay.tmn-code=TEST", "app.payment.vnpay.hash-secret=" + BookingApiTests.VNPAY_TEST_SECRET
 })
 @AutoConfigureMockMvc
 class BookingApiTests {
     private static final String BOOKINGS = "/api/v1/bookings";
     private static final String PAYMENTS = "/api/v1/payments";
+    static final String VNPAY_TEST_SECRET = "local-test-secret";
 
     @Autowired private MockMvc mvc;
     @Autowired private JsonMapper jsonMapper;
@@ -161,6 +167,8 @@ class BookingApiTests {
             jdbc.update("delete from payment_transactions where booking_id in (select id from bookings where vehicle_id = ?)",
                     vehicle.getId());
             jdbc.update("delete from rental_contracts where booking_id in (select id from bookings where vehicle_id = ?)",
+                    vehicle.getId());
+            jdbc.update("delete from reviews where booking_id in (select id from bookings where vehicle_id = ?)",
                     vehicle.getId());
             jdbc.update("delete from bookings where vehicle_id = ?", vehicle.getId());
             jdbc.update("delete from vehicles where id = ?", vehicle.getId());
@@ -412,7 +420,10 @@ class BookingApiTests {
         byte[] request = bookingPayload(pickup, returnTime, "SELF_PICKUP");
         mvc.perform(post(BOOKINGS).contentType(MediaType.APPLICATION_JSON).content(request))
                 .andExpect(status().isUnauthorized());
-        mvc.perform(createRequest(hostToken, request)).andExpect(status().isForbidden());
+        mvc.perform(createRequest(hostToken, request)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Bạn không thể đặt thuê xe của chính mình."));
+        String staffToken = jwt.generateToken(createUser(UserRole.STAFF).getId());
+        mvc.perform(createRequest(staffToken, request)).andExpect(status().isForbidden());
         availability(pickup, pickup).andExpect(status().isBadRequest());
         mvc.perform(get("/api/v1/vehicles/" + vehicle.getId() + "/availability")
                         .param("pickupTime", "invalid").param("returnTime", returnTime.toString()))
@@ -423,25 +434,20 @@ class BookingApiTests {
     }
 
     @Test
-    void confirmsMockDepositOnceAndPersistsTheBookingAndAvailability() throws Exception {
-        User admin = createUser(UserRole.ADMIN);
-        String adminToken = jwt.generateToken(admin.getId());
+    void confirmsVnpayDepositOnceAndPersistsTheBookingAndAvailability() throws Exception {
         long bookingId = createBooking();
-        long paymentId = createMockPayment(bookingId);
-        createPayment(bookingId, firstRenterToken).andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(paymentId));
+        var payment = startVnpayPayment(bookingId);
+        long paymentId = payment.paymentId();
 
-        confirmPayment(paymentId, firstRenterToken).andExpect(status().isForbidden());
-        confirmPayment(paymentId, jwt.generateToken(createUser(UserRole.STAFF).getId()))
+        confirmPayment(payment, jwt.generateToken(createUser(UserRole.STAFF).getId()))
                 .andExpect(status().isForbidden());
-        confirmPayment(paymentId, adminToken).andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("COMPLETED"))
+        confirmPayment(payment, secondRenterToken).andExpect(status().isNotFound());
+        confirmPayment(payment, firstRenterToken).andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentStatus").value("COMPLETED"))
                 .andExpect(jsonPath("$.bookingStatus").value("CONFIRMED"))
-                .andExpect(jsonPath("$.gatewayTransactionId").value("MOCK-" + paymentId));
-        confirmPayment(paymentId, adminToken).andExpect(status().isOk());
-        createPayment(bookingId, firstRenterToken).andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(paymentId))
-                .andExpect(jsonPath("$.status").value("COMPLETED"));
+                .andExpect(jsonPath("$.gatewayTransactionId").value(Long.toString(paymentId)));
+        confirmPayment(payment, firstRenterToken).andExpect(status().isOk());
+        createPayment(bookingId, firstRenterToken).andExpect(status().isConflict());
 
         mvc.perform(get(BOOKINGS + "/" + bookingId).header(HttpHeaders.AUTHORIZATION, bearer(firstRenterToken)))
                 .andExpect(status().isOk())
@@ -458,8 +464,9 @@ class BookingApiTests {
         assertThat(confirmedNotificationCount(bookingId)).isEqualTo(2);
         assertThat(jdbc.queryForObject("""
                 select count(*) from booking_status_logs
-                where booking_id = ? and from_status = 'PENDING_PAYMENT' and to_status = 'CONFIRMED' and changed_by = ?
-                """, Integer.class, bookingId, admin.getId())).isEqualTo(1);
+                where booking_id = ? and from_status = 'PENDING_PAYMENT' and to_status = 'CONFIRMED'
+                  and changed_by = (select renter_id from bookings where id = ?)
+                """, Integer.class, bookingId, bookingId)).isEqualTo(1);
         assertThat(jdbc.queryForObject("""
                 select count(*) from vehicle_availability_blocks
                 where booking_id = ? and block_reason = 'BOOKING_CONFIRMED' and expires_at is null
@@ -469,12 +476,11 @@ class BookingApiTests {
 
     @Test
     void rollsBackDepositAndItsNotificationsTogether() throws Exception {
-        User admin = createUser(UserRole.ADMIN);
         long bookingId = createBooking();
-        long paymentId = createMockPayment(bookingId);
+        var payment = startVnpayPayment(bookingId);
 
         new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
-            payments.confirmMock(paymentId, admin);
+            assertThat(payments.handleVnpayIpn(vnpayResult(payment))).containsEntry("RspCode", "00");
             assertThat(confirmedNotificationCount(bookingId)).isEqualTo(2);
             transaction.setRollbackOnly();
         });
@@ -492,17 +498,17 @@ class BookingApiTests {
     }
 
     @Test
-    void leavesExpiredMockPaymentUnconfirmedAfterAnotherRenterTakesTheSlot() throws Exception {
-        String adminToken = jwt.generateToken(createUser(UserRole.ADMIN).getId());
+    void leavesExpiredVnpayPaymentUnconfirmedAfterAnotherRenterTakesTheSlot() throws Exception {
         long bookingId = createBooking();
-        long paymentId = createMockPayment(bookingId);
+        var payment = startVnpayPayment(bookingId);
+        long paymentId = payment.paymentId();
         jdbc.update("update vehicle_availability_blocks set expires_at = ? where booking_id = ?",
                 Timestamp.valueOf(pickup.minusWeeks(4)), bookingId);
 
         mvc.perform(createRequest(secondRenterToken, bookingPayload(pickup, returnTime, "SELF_PICKUP")))
                 .andExpect(status().isCreated());
         createPayment(bookingId, firstRenterToken).andExpect(status().isConflict());
-        confirmPayment(paymentId, adminToken).andExpect(status().isConflict());
+        confirmPayment(payment, firstRenterToken).andExpect(status().isConflict());
         mvc.perform(get(BOOKINGS + "/" + bookingId).header(HttpHeaders.AUTHORIZATION, bearer(firstRenterToken)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.holdActive").value(false));
         postJson(PAYMENTS + "/vnpay", firstRenterToken, Map.of("bookingId", bookingId))
@@ -519,30 +525,29 @@ class BookingApiTests {
 
     @Test
     void paymentBelongsToTheRenterAndCancellationPreventsConfirmation() throws Exception {
-        String adminToken = jwt.generateToken(createUser(UserRole.ADMIN).getId());
         long bookingId = createBooking();
         createPayment(bookingId, secondRenterToken).andExpect(status().isNotFound());
-        mvc.perform(post(PAYMENTS).contentType(MediaType.APPLICATION_JSON)
-                        .content(jsonMapper.writeValueAsBytes(Map.of("bookingId", bookingId, "gateway", "MOCK"))))
+        mvc.perform(post(PAYMENTS + "/vnpay").contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsBytes(Map.of("bookingId", bookingId))))
                 .andExpect(status().isUnauthorized());
-        long paymentId = createMockPayment(bookingId);
+        var payment = startVnpayPayment(bookingId);
+        long paymentId = payment.paymentId();
 
         cancel(bookingId, firstRenterToken).andExpect(status().isOk());
-        confirmPayment(paymentId, adminToken).andExpect(status().isConflict());
+        confirmPayment(payment, firstRenterToken).andExpect(status().isConflict());
         assertThat(jdbc.queryForObject("select status from payment_transactions where id = ?", String.class, paymentId))
                 .isEqualTo("FAILED");
         availability(pickup, returnTime).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(true));
     }
 
     @Test
-    void preventsTwoConcurrentMockConfirmationsFromWritingTwice() throws Exception {
-        String adminToken = jwt.generateToken(createUser(UserRole.ADMIN).getId());
+    void preventsTwoConcurrentVnpayConfirmationsFromWritingTwice() throws Exception {
         long bookingId = createBooking();
-        long paymentId = createMockPayment(bookingId);
+        var payment = startVnpayPayment(bookingId);
 
         try (var executor = Executors.newFixedThreadPool(2)) {
-            var first = executor.submit(() -> confirmPayment(paymentId, adminToken).andReturn().getResponse().getStatus());
-            var second = executor.submit(() -> confirmPayment(paymentId, adminToken).andReturn().getResponse().getStatus());
+            var first = executor.submit(() -> confirmPayment(payment, firstRenterToken).andReturn().getResponse().getStatus());
+            var second = executor.submit(() -> confirmPayment(payment, firstRenterToken).andReturn().getResponse().getStatus());
             assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS))).containsExactly(200, 200);
         }
         assertThat(jdbc.queryForObject("""
@@ -570,8 +575,15 @@ class BookingApiTests {
         mvc.perform(get(detail).header(HttpHeaders.AUTHORIZATION, bearer(firstRenterToken))).andExpect(status().isForbidden());
     }
 
-    @Test
-    void twoParticipantsSignAndConfirmHandoverInOrder() throws Exception {
+    @ParameterizedTest
+    @EnumSource(value = UserRole.class, names = {"RENTER", "HOST"})
+    void twoParticipantsSignAndConfirmHandoverInOrder(UserRole renterRole) throws Exception {
+        if (renterRole == UserRole.HOST) {
+            jdbc.update("""
+                    update users set role_id = (select id from roles where name = 'HOST')
+                    where account_id = (select id from accounts where phone = ?)
+                    """, renterPhone);
+        }
         String renterIdentity = "012345678901";
         String renterLicense = "654321098765";
         String hostIdentity = "987654321098";
@@ -587,10 +599,16 @@ class BookingApiTests {
                 """, vehicle.getHost().getId(), hostIdentity);
         long bookingId = createBooking();
         String trip = BOOKINGS + "/" + bookingId;
+        mvc.perform(get(BOOKINGS).header(HttpHeaders.AUTHORIZATION, bearer(firstRenterToken)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(bookingId));
+        mvc.perform(get(trip).header(HttpHeaders.AUTHORIZATION, bearer(hostToken)))
+                .andExpect(status().isNotFound());
         String contractPdf = trip + "/contract/pdf";
         var terms = Map.of("collateralType", "NONE");
         postJson(trip + "/contract", hostToken, terms).andExpect(status().isConflict());
         confirmBooking(bookingId);
+        mvc.perform(get(trip).header(HttpHeaders.AUTHORIZATION, bearer(hostToken)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(bookingId));
         mvc.perform(get(trip + "/contract").header(HttpHeaders.AUTHORIZATION, bearer(firstRenterToken)))
                 .andExpect(status().isNoContent());
         mvc.perform(get(trip + "/review").header(HttpHeaders.AUTHORIZATION, bearer(firstRenterToken)))
@@ -678,6 +696,9 @@ class BookingApiTests {
         byte[] completedPdf = mvc.perform(get(contractPdf).header(HttpHeaders.AUTHORIZATION, bearer(firstRenterToken)))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
         assertThat(pdfText(completedPdf)).contains(hostPhone, renterPhone, renterIdentity, renterLicense);
+        var review = Map.of("rating", 5, "comment", "Chuyến đi thuận lợi");
+        postJson(trip + "/reviews", hostToken, review).andExpect(status().isForbidden());
+        postJson(trip + "/reviews", firstRenterToken, review).andExpect(status().isCreated());
         assertThat(jdbc.queryForObject("select current_odo from vehicles where id = ?", Integer.class, vehicle.getId())).isEqualTo(10200);
         assertThat(jdbc.queryForObject("""
                 select count(*) from booking_status_logs where booking_id = ? and from_status is not null
@@ -698,6 +719,16 @@ class BookingApiTests {
                 .andExpect(jsonPath("$.amount").value(231000))
                 .andReturn().getResponse();
         long payoutId = jsonMapper.readTree(payout.getContentAsByteArray()).get("id").asLong();
+        String payoutCheckout = "/api/v1/admin/payments/transactions/" + payoutId + "/vnpay";
+        postAction(payoutCheckout, hostToken).andExpect(status().isForbidden());
+        var checkoutResult = postAction(payoutCheckout, adminToken).andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentId").value(payoutId))
+                .andExpect(jsonPath("$.bookingId").value(bookingId))
+                .andExpect(jsonPath("$.amount").value(231000))
+                .andExpect(jsonPath("$.paymentUrl").isString())
+                .andReturn().getResponse();
+        assertThat(jdbc.queryForObject("select status from payment_transactions where id = ?", String.class, payoutId))
+                .isEqualTo("PENDING");
         postJson(payoutRequests, hostToken, Map.of("bookingId", bookingId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(payoutId));
@@ -712,6 +743,14 @@ class BookingApiTests {
                 .subtract(afterRequest.path("unrequestedPayoutAmount").decimalValue())).isEqualByComparingTo("231000");
         assertThat(afterRequest.path("netRevenue").decimalValue())
                 .isEqualByComparingTo(beforeRequest.path("netRevenue").decimalValue());
+
+        var checkout = jsonMapper.readValue(checkoutResult.getContentAsByteArray(), VnpayCreateResponse.class);
+        var payoutReturn = get("/api/v1/admin/payments/vnpay/return")
+                .header(HttpHeaders.AUTHORIZATION, bearer(adminToken));
+        vnpayResult(checkout).forEach(payoutReturn::param);
+        mvc.perform(payoutReturn).andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentStatus").value("COMPLETED"))
+                .andExpect(jsonPath("$.message").value("Đã ghi nhận quyết toán mô phỏng qua VNPay Sandbox."));
     }
 
     @Test
@@ -766,8 +805,7 @@ class BookingApiTests {
     }
 
     private void confirmBooking(long bookingId) throws Exception {
-        String adminToken = jwt.generateToken(createUser(UserRole.ADMIN).getId());
-        confirmPayment(createMockPayment(bookingId), adminToken).andExpect(status().isOk());
+        confirmPayment(startVnpayPayment(bookingId), firstRenterToken).andExpect(status().isOk());
     }
 
     private ResultActions postAction(String path, String token) throws Exception {
@@ -793,25 +831,35 @@ class BookingApiTests {
         return jsonMapper.readTree(response.getContentAsByteArray()).get("id").asLong();
     }
 
-    private long createMockPayment(long bookingId) throws Exception {
+    private VnpayCreateResponse startVnpayPayment(long bookingId) throws Exception {
         var response = createPayment(bookingId, firstRenterToken).andExpect(status().isOk())
                 .andExpect(jsonPath("$.bookingId").value(bookingId))
-                .andExpect(jsonPath("$.gateway").value("MOCK"))
-                .andExpect(jsonPath("$.status").value("PENDING"))
                 .andExpect(jsonPath("$.amount").value(462000))
                 .andReturn().getResponse();
-        return jsonMapper.readTree(response.getContentAsByteArray()).get("id").asLong();
+        return jsonMapper.readValue(response.getContentAsByteArray(), VnpayCreateResponse.class);
     }
 
     private ResultActions createPayment(long bookingId, String token) throws Exception {
-        return mvc.perform(post(PAYMENTS).header(HttpHeaders.AUTHORIZATION, bearer(token))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(jsonMapper.writeValueAsBytes(Map.of("bookingId", bookingId, "gateway", "MOCK"))));
+        return postJson(PAYMENTS + "/vnpay", token, Map.of("bookingId", bookingId));
     }
 
-    private ResultActions confirmPayment(long paymentId, String token) throws Exception {
-        return mvc.perform(post(PAYMENTS + "/" + paymentId + "/mock-confirm")
-                .header(HttpHeaders.AUTHORIZATION, bearer(token)));
+    private ResultActions confirmPayment(VnpayCreateResponse payment, String token) throws Exception {
+        var request = get(PAYMENTS + "/vnpay/return").header(HttpHeaders.AUTHORIZATION, bearer(token));
+        vnpayResult(payment).forEach(request::param);
+        return mvc.perform(request);
+    }
+
+    private Map<String, String> vnpayResult(VnpayCreateResponse payment) {
+        var params = new HashMap<>(Map.of(
+                "vnp_TmnCode", "TEST",
+                "vnp_TxnRef", payment.txnRef(),
+                "vnp_Amount", payment.amount().movePointRight(2).toBigIntegerExact().toString(),
+                "vnp_ResponseCode", "00",
+                "vnp_TransactionStatus", "00",
+                "vnp_TransactionNo", Long.toString(payment.paymentId())));
+        String signedUrl = VnpayCodec.buildPaymentUrl("https://example.invalid", params, VNPAY_TEST_SECRET);
+        params.put("vnp_SecureHash", signedUrl.substring(signedUrl.lastIndexOf('=') + 1));
+        return params;
     }
 
     private void awaitRequestsWaitingForVehicleLock() {
@@ -873,9 +921,8 @@ class BookingApiTests {
 
     private User createUser(UserRole role, String phone) {
         Account account = accounts.save(new Account(phone, null));
-        User user = new User(account, "Booking Test", UUID.randomUUID() + "@example.test", null);
         Role dbRole = roles.findByName(role.name()).orElseThrow();
-        user.addRole(dbRole);
+        User user = new User(account, "Booking Test", UUID.randomUUID() + "@example.test", null, dbRole);
         user = users.saveAndFlush(user);
         createdAccountIds.add(account.getId());
         if (role == UserRole.RENTER) {

@@ -3,7 +3,6 @@ import {
   DocType,
   User,
   UserDocument,
-  UserRole,
   VerificationStatus,
 } from "@/types/rental";
 import { apiRequest, ApiError } from "./apiClient";
@@ -32,6 +31,25 @@ export interface ProfileInput {
   deliveryAddress: string;
   removeAvatar: boolean;
   avatar?: File;
+}
+
+export type HostEnrollmentInput = Pick<ProfileInput, "fullName" | "phone" | "deliveryAddress">;
+
+export async function enrollHost(input: HostEnrollmentInput): Promise<User> {
+  const profile = {
+    fullName: input.fullName.trim(),
+    phone: input.phone.trim(),
+    deliveryAddress: input.deliveryAddress.trim(),
+  };
+  if (!profile.fullName || profile.fullName.length > 120 || !/^0[0-9]{9}$/.test(profile.phone)
+      || !profile.deliveryAddress || profile.deliveryAddress.length > 300) {
+    throw new Error("Kiểm tra họ tên, số điện thoại và địa chỉ liên hệ.");
+  }
+  if (DEMO_MODE) return updateDemoProfile(profile, true);
+  return apiRequest<User>("/users/me/host-enrollment", {
+    method: "POST",
+    body: JSON.stringify(profile),
+  });
 }
 
 export async function updateProfile(input: ProfileInput): Promise<User> {
@@ -116,7 +134,6 @@ export interface RegisterInput {
   fullName: string;
   password: string;
   confirmPassword: string;
-  role?: Extract<UserRole, "RENTER" | "HOST">;
 }
 
 export function registerUser(payload: RegisterInput): Promise<User> {

@@ -20,12 +20,14 @@ import {
   canDeliver,
   DEMO_DELIVERY_KM,
   getBookingError,
+  getBookingEligibilityError,
   getBookingQuote,
   getReviewsByVehicleId,
 } from "@/services/bookingService";
 import { getVehicleById } from "@/services/vehicleService";
 import type { DeliveryType, Review, Vehicle } from "@/types/rental";
 import { DEMO_MODE } from "@/services/demoMode";
+import { useAuth } from "@/components/providers/AuthProvider";
 import { useBrowserStorage } from "@/components/providers/useBrowserStorage";
 import { defaultRentalTimes } from "@/utils/rentalTime";
 import {
@@ -45,6 +47,7 @@ function VehicleDetailContent() {
 
 function VehicleDetail({ id, searchParams }: { id: number; searchParams: URLSearchParams }) {
   const router = useRouter();
+  const { user, ready } = useAuth();
   const [vehicleResult, setVehicleResult] = useState<{ id: number; vehicle?: Vehicle; error?: string }>();
   const [reviewResult, setReviewResult] = useState<{ id: number; reviews: Review[]; error?: string }>();
   const [quoteResult, setQuoteResult] = useState<{
@@ -60,6 +63,7 @@ function VehicleDetail({ id, searchParams }: { id: number; searchParams: URLSear
   const vehicleLoading = vehicleResult?.id !== id;
   const vehicleError = vehicleResult?.id === id ? vehicleResult.error : "";
   const vehicle = vehicleResult?.id === id ? vehicleResult.vehicle : undefined;
+  const eligibilityError = vehicle ? getBookingEligibilityError(user, vehicle) : null;
   const reviews = reviewResult?.id === id ? reviewResult.reviews : [];
   const reviewsError = reviewResult?.id === id ? reviewResult.error : "";
 
@@ -127,7 +131,7 @@ function VehicleDetail({ id, searchParams }: { id: number; searchParams: URLSear
     vehicle.images[activeImgIdx]?.imageUrl || vehicle.images[0]?.imageUrl;
 
   function handleProceedBooking() {
-    if (!vehicle || bookingError || quoteError || !quote) return;
+    if (!ready || eligibilityError || !vehicle || bookingError || quoteError || !quote) return;
     const query = new URLSearchParams({
       vehicleId: String(vehicle.id),
       pickup: pickupTime,
@@ -431,10 +435,11 @@ function VehicleDetail({ id, searchParams }: { id: number; searchParams: URLSear
             </div>
 
             {bookingError && <p className="mt-4 text-sm text-rose-700" role="status">{bookingError}</p>}
+            {eligibilityError && <p className="mt-4 text-sm text-slate-600">{eligibilityError}</p>}
             <button
               type="button"
               onClick={handleProceedBooking}
-              disabled={Boolean(bookingError || quoteError || quoteLoading || !quote)}
+              disabled={Boolean(!ready || eligibilityError || bookingError || quoteError || quoteLoading || !quote)}
               className="mt-5 w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 disabled:opacity-50"
             >
               Tiếp tục đặt xe

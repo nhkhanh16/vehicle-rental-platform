@@ -4,7 +4,7 @@ import {
 } from "@/data/seed";
 import type {
   Booking, BookingStatus, CollateralType, DeliveryType, HandoverRecord, HandoverType,
-  NotificationItem, Promotion, RentalContract, Review, User, Vehicle,
+  NotificationItem, Promotion, RentalContract, Review, User, UserRole, Vehicle,
 } from "@/types/rental";
 import { DAY_MS, rentalPeriodError, rentalTime, vietnamInputTime } from "@/utils/rentalTime";
 import { DEMO_MODE } from "./demoMode";
@@ -396,26 +396,34 @@ export async function getBookingQuote(
   };
 }
 
-export function getBookingRole(booking: Booking, user: User | null): "HOST" | "RENTER" | null {
+export type BookingRole = "HOST" | "RENTER";
+
+export function canRentVehicles(role: UserRole): boolean {
+  return role === "RENTER" || role === "HOST";
+}
+
+export function getBookingEligibilityError(user: User | null, vehicle: Vehicle): string | null {
+  if (!user) return null;
+  if (user.status !== "ACTIVE" || !canRentVehicles(user.role)) {
+    return "Bạn cần tài khoản đang hoạt động có quyền thuê xe để đặt xe.";
+  }
+  if (user.id === vehicle.hostId) return "Bạn không thể đặt thuê xe của chính mình.";
+  return null;
+}
+
+export function getBookingRole(booking: Booking, user: User | null): BookingRole | null {
   if (!user || user.status !== "ACTIVE") return null;
-  if (user.id === booking.renterId && (user.role === "RENTER" || user.role === "HOST")) return "RENTER";
+  if (user.id === booking.renterId && canRentVehicles(user.role)) return "RENTER";
   if (user.id === booking.hostId && user.role === "HOST") return "HOST";
   return null;
 }
 
-export async function getUserBookings(user: User, signal?: AbortSignal): Promise<Booking[]> {
-  if (DEMO_MODE) return rentalState().bookings.filter((booking) => getBookingRole(booking, user));
-  const mineRequest = apiRequest<BookingApiDto[]>("/bookings", { signal });
-  const hostRequest = user.role === "HOST"
-    ? apiRequest<BookingApiDto[]>("/host/bookings", { signal })
-    : Promise.resolve([]);
-  const [mine, hosted] = await Promise.all([mineRequest, hostRequest]);
-  const byId = new Map<number, Booking>();
-  for (const dto of [...mine, ...hosted]) {
-    const booking = mapBooking(dto);
-    if (getBookingRole(booking, user)) byId.set(booking.id, booking);
-  }
-  return [...byId.values()].sort((first, second) => rentalTime(second.createdAt) - rentalTime(first.createdAt));
+export async function getUserBookings(user: User, role: BookingRole, signal?: AbortSignal): Promise<Booking[]> {
+  if (!canRentVehicles(user.role) || (role === "HOST" && user.role !== "HOST")) return [];
+  const path = role === "HOST" ? "/host/bookings" : "/bookings";
+  const bookings = DEMO_MODE ? rentalState().bookings : (await apiRequest<BookingApiDto[]>(path, { signal })).map(mapBooking);
+  return bookings.filter((booking) => getBookingRole(booking, user) === role)
+    .sort((first, second) => rentalTime(second.createdAt) - rentalTime(first.createdAt));
 }
 
 function bookingError(vehicle: Vehicle, pickup: string, dropoff: string, bookings: Booking[]) {
@@ -453,13 +461,13 @@ interface CreateBookingInput extends Omit<PricingInput, "vehicle"> {
 }
 
 export async function createBooking(user: User, payload: CreateBookingInput): Promise<Booking> {
+  if (user.status !== "ACTIVE" || !canRentVehicles(user.role)) {
+    throw new Error("Bạn cần tài khoản đang hoạt động có quyền thuê xe để đặt xe.");
+  }
   if (!/^0[0-9]{9}$/.test(user.phone ?? "")) {
     throw new Error("Vui lòng cập nhật số điện thoại trong Hồ sơ trước khi đặt xe.");
   }
   if (!DEMO_MODE) {
-    if (user.status !== "ACTIVE" || (user.role !== "RENTER" && user.role !== "HOST")) {
-      throw new Error("Tài khoản này không thể đặt xe.");
-    }
     if (payload.deliveryType === "DELIVERY" &&
         (!payload.deliveryLocation || !payload.deliveryLocation.address.trim())) {
       throw new Error("Chọn vị trí giao xe hợp lệ trên bản đồ.");
@@ -485,8 +493,8 @@ export async function createBooking(user: User, payload: CreateBookingInput): Pr
   return transact((state) => {
       const vehicle = getAllVehicles().find((entry) => entry.id === payload.vehicleId);
       if (!vehicle) throw new Error("Không tìm thấy xe.");
-      if (user.status !== "ACTIVE" || (user.role !== "RENTER" && user.role !== "HOST") || vehicle.hostId === user.id) {
-        throw new Error("Tài khoản này không thể đặt xe này.");
+      if (vehicle.hostId === user.id) {
+        throw new Error("Bạn không thể đặt thuê xe của chính mình.");
       }
       const error = bookingError(vehicle, payload.pickupTime, payload.returnTime, state.bookings);
       if (error) throw new Error(error);
@@ -555,9 +563,11 @@ export function canCancelBooking(booking: Booking, user: User) {
   return false;
 }
 
-export async function cancelBooking(id: number, user: User): Promise<void> {
+export async function cancelBooking(booking: Booking, user: User): Promise<void> {
+  const id = booking.id;
+  const role = getBookingRole(booking, user);
+  if (!role) throw new Error("Không tìm thấy đơn đặt xe của bạn.");
   if (!DEMO_MODE) {
-    const role = user.role;
     const endpoint = role === "HOST" ? `/host/bookings/${id}/cancel` : `/bookings/${id}/cancel`;
     await apiRequest<BookingApiDto>(endpoint, { method: "POST" });
     return;
@@ -583,20 +593,10 @@ export interface BookingDetail {
 }
 
 export async function getBookingDetails(id: number, user: User, signal?: AbortSignal): Promise<BookingDetail | null> {
+  if (!canRentVehicles(user.role)) return null;
   if (!DEMO_MODE) {
-    let bookingDto: BookingApiDto;
-    try {
-      bookingDto = await apiRequest<BookingApiDto>(`/bookings/${id}`, { signal });
-    } catch (error) {
-      if (!(error instanceof ApiError) || error.status !== 404) throw error;
-      if (user.role !== "HOST") return null;
-      try {
-        bookingDto = await apiRequest<BookingApiDto>(`/host/bookings/${id}`, { signal });
-      } catch (hostError) {
-        if (hostError instanceof ApiError && hostError.status === 404) return null;
-        throw hostError;
-      }
-    }
+    const bookingDto = await optionalApiRequest<BookingApiDto>(`/bookings/${id}`, { signal });
+    if (!bookingDto) return null;
 
     const booking = mapBooking(bookingDto);
     if (!getBookingRole(booking, user)) return null;
@@ -633,8 +633,8 @@ export async function getBookingDetails(id: number, user: User, signal?: AbortSi
 }
 
 export interface PaymentConfig {
-  simulationEnabled: boolean;
   vnpayEnabled: boolean;
+  payoutSandboxEnabled: boolean;
 }
 
 export interface VnpayCreateResponse {
@@ -658,21 +658,13 @@ export interface VnpayResultResponse {
 }
 
 export async function getPaymentConfig(signal?: AbortSignal): Promise<PaymentConfig> {
-  if (DEMO_MODE) return { simulationEnabled: true, vnpayEnabled: false };
+  if (DEMO_MODE) return { vnpayEnabled: false, payoutSandboxEnabled: false };
   return apiRequest<PaymentConfig>("/payments/config", { signal });
 }
 
 export async function createVnpayPayment(bookingId: number): Promise<VnpayCreateResponse> {
   if (DEMO_MODE) throw new Error("VNPay chỉ khả dụng khi tắt chế độ demo.");
   return apiRequest<VnpayCreateResponse>("/payments/vnpay", {
-    method: "POST",
-    body: JSON.stringify({ bookingId }),
-  });
-}
-
-export async function quickMockPayment(bookingId: number): Promise<{ id: number; status: string; gatewayTransactionId: string | null }> {
-  if (DEMO_MODE) throw new Error("API này chỉ dùng khi chạy backend thật.");
-  return apiRequest("/payments/mock", {
     method: "POST",
     body: JSON.stringify({ bookingId }),
   });

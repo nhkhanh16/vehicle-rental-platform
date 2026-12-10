@@ -220,7 +220,7 @@ export default function AdminDashboardPage() {
           className="rounded-2xl border border-slate-200 bg-white p-5 transition-colors hover:border-emerald-400"
         >
           <div className="flex items-center justify-between text-sm text-slate-500">
-            <span>{kycError ? "Không tải được hồ sơ KYC" : "Hồ sơ KYC chờ duyệt"}</span>
+            <span>{kycError ? "Không tải được giấy tờ cá nhân" : "Giấy tờ cá nhân chờ duyệt"}</span>
             <FileCheck2 className="h-4 w-4 text-sky-500" />
           </div>
             <p className="mt-3 text-2xl font-bold text-slate-900">{pendingKyc ?? "—"}</p>

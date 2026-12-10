@@ -15,6 +15,7 @@ import com.nhkhanh.backend.entity.ImageCategory;
 import com.nhkhanh.backend.entity.TransmissionType;
 import com.nhkhanh.backend.entity.User;
 import com.nhkhanh.backend.entity.UserRole;
+import com.nhkhanh.backend.entity.UserStatus;
 import com.nhkhanh.backend.entity.Vehicle;
 import com.nhkhanh.backend.entity.VehicleImage;
 import com.nhkhanh.backend.entity.VehiclePricingRule;
@@ -24,6 +25,7 @@ import com.nhkhanh.backend.exception.DuplicateResourceException;
 import com.nhkhanh.backend.exception.ResourceNotFoundException;
 import com.nhkhanh.backend.repository.CarModelRepository;
 import com.nhkhanh.backend.repository.FeatureRepository;
+import com.nhkhanh.backend.repository.UserRepository;
 import com.nhkhanh.backend.repository.VehicleImageRepository;
 import com.nhkhanh.backend.repository.VehicleRepository;
 import jakarta.persistence.criteria.Join;
@@ -49,6 +51,7 @@ import java.util.stream.Collectors;
 public class VehicleService {
 
     private final VehicleRepository vehicleRepository;
+    private final UserRepository users;
     private final CarModelRepository carModelRepository;
     private final FeatureRepository featureRepository;
     private final BookingService bookingService;
@@ -161,7 +164,10 @@ public class VehicleService {
     }
 
     @Transactional
-    public VehicleResponse createVehicle(User host, VehicleRequest request, MultipartFile photo) {
+    public VehicleResponse createVehicle(User requestedBy, VehicleRequest request, MultipartFile photo) {
+        User host = users.findLockedById(requestedBy.getId())
+                .filter(user -> user.hasRole(UserRole.HOST) && user.getStatus() == UserStatus.ACTIVE)
+                .orElseThrow(() -> new AccessDeniedException("Only active hosts can add a vehicle"));
         String licensePlate = normalizePlate(request.getLicensePlate());
         if (vehicleRepository.existsByLicensePlateIgnoreCase(licensePlate)) {
             throw new DuplicateResourceException("License plate already exists: " + licensePlate);

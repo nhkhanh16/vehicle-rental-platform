@@ -9,7 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Provides official GoRide rental policies, pricing/deposit rules, KYC requirements,
+ * Provides official GoRide rental policies, pricing/deposit rules, personal document requirements,
  * cancellation/refund rules, and step-by-step website guides based on verified backend rules.
  */
 @Component
@@ -19,11 +19,11 @@ public class RentalPolicyTools {
 
     static {
         POLICY_SECTIONS.put("KYC_ACCOUNT", """
-                [Đăng ký, đăng nhập & Xác minh hồ sơ (KYC)]
-                - Người dùng có thể đăng ký tài khoản bằng số điện thoại + mật khẩu (vai trò RENTER - Khách thuê, hoặc HOST - Chủ xe; tài khoản HOST cũng có quyền thuê xe như RENTER) tại trang /register, hoặc đăng nhập tại /login (hỗ trợ đăng nhập bằng số điện thoại hoặc Google).
+                [Đăng ký, đăng nhập và xác minh giấy tờ cá nhân]
+                - Tài khoản mới mặc định là khách thuê, kể cả khi tạo qua Google. Đăng nhập tại /login bằng số điện thoại hoặc Google. Để cho thuê xe, vào Xe của tôi, chọn Đăng ký làm chủ xe rồi gửi họ tên, số điện thoại và địa chỉ liên hệ. Chủ xe vẫn có thể thuê xe của người khác bằng cùng tài khoản.
                 - Trước khi tạo đơn đặt xe, khách thuê bắt buộc phải vào mục Hồ sơ (/profile) để gửi ảnh mặt trước và mặt sau của Căn cước công dân (CCCD) và Bằng lái xe còn hiệu lực (số giấy tờ từ 9 đến 15 chữ số).
                 - Cả CCCD và Bằng lái xe phải được Quản trị viên/Nhân viên duyệt (trạng thái APPROVED) và chưa hết hạn thì mới đặt xe được.
-                - Ảnh giấy tờ KYC được bảo mật riêng; chỉ chủ hồ sơ, Nhân viên (STAFF) và Quản trị viên (ADMIN) được xem để xác minh.""");
+                - Chỉ chủ hồ sơ, Nhân viên (STAFF) và Quản trị viên (ADMIN) được xem ảnh giấy tờ cá nhân để xác minh.""");
 
         POLICY_SECTIONS.put("BOOKING_DEPOSIT_PRICING", """
                 [Báo giá, Tính tiền, Đặt cọc & Giữ chỗ]
@@ -38,7 +38,7 @@ public class RentalPolicyTools {
         POLICY_SECTIONS.put("PAYMENT", """
                 [Thanh toán đặt cọc]
                 - Sau khi tạo đơn trên trang chi tiết xe (/vehicles/{id}) -> chuyển tới /bookings/checkout hoặc trang chi tiết đơn (/bookings/{id}), khách tiến hành thanh toán tiền cọc giữ chỗ trong vòng 15 phút.
-                - Nền tảng hỗ trợ thanh toán qua VNPay (cổng VNPay Sandbox trong môi trường thử nghiệm) hoặc thanh toán nhanh/mô phỏng khi hệ thống bật chế độ thử nghiệm.
+                - Nền tảng hỗ trợ đặt cọc qua VNPay. Môi trường thử nghiệm dùng VNPay Sandbox.
                 - Khi thanh toán cọc thành công, đơn chuyển sang trạng thái Đã xác nhận (CONFIRMED) và lịch xe được giữ chính thức.""");
 
         POLICY_SECTIONS.put("CANCELLATION_REFUND", """
@@ -61,20 +61,20 @@ public class RentalPolicyTools {
                 [Hướng dẫn sử dụng dành cho Khách thuê (Renter)]
                 1. Tìm xe: Vào Trang chủ (/) hoặc Danh sách xe (/vehicles), lọc theo thành phố, thời gian nhận/trả, kiểu dáng, hộp số, nhiên liệu, số chỗ hoặc từ khóa.
                 2. Xem chi tiết & Báo giá: Chọn xe (/vehicles/{id}) để xem thông số, tiện nghi, bảng giá, đánh giá và ước tính tiền thuê.
-                3. Xác minh KYC: Đăng nhập, vào Hồ sơ (/profile) tải lên CCCD và Bằng lái xe, chờ Admin/Staff duyệt.
+                3. Xác minh giấy tờ cá nhân. Đăng nhập, vào Hồ sơ (/profile) tải lên CCCD và bằng lái xe, rồi chờ quản trị viên hoặc nhân viên duyệt.
                 4. Đặt xe & Đặt cọc: Chọn thời gian, hình thức nhận/giao xe, tạo đơn và thanh toán tiền cọc trong vòng 15 phút.
                 5. Ký hợp đồng & Nhận xe: Vào Chuyến đi (/bookings) -> chọn đơn để ký hợp đồng và xác nhận biên bản nhận/trả xe.""");
 
         POLICY_SECTIONS.put("HOST_GUIDE", """
                 [Hướng dẫn sử dụng dành cho Chủ xe (Host)]
-                1. Đăng ký tài khoản Chủ xe tại /register (chọn vai trò Chủ xe) và hoàn tất xác minh KYC nếu cần thuê xe.
+                1. Tạo tài khoản hoặc đăng nhập, sau đó mở Xe của tôi (/host/vehicles) và đăng ký làm chủ xe bằng thông tin liên hệ.
                 2. Đăng xe cho thuê: Vào mục Chủ xe (/host/vehicles), nhập biển số, chọn dòng xe, năm sản xuất, màu sắc, địa chỉ/tọa độ nhận xe, tiện nghi, ảnh xe và cấu hình bảng giá (giá ngày, phụ thu cuối tuần, giới hạn km, phí vượt km, phí giao xe, tỷ lệ cọc).
                 3. Duyệt xe: Xe mới tạo có trạng thái PENDING và cần Admin/Staff duyệt thành ACTIVE mới hiển thị cho khách tìm kiếm. Nếu bị REJECTED, chủ xe có thể chỉnh sửa và gửi duyệt lại.
                 4. Quản lý lịch & Trạng thái xe: Có thể tạm chuyển xe sang MAINTENANCE/INACTIVE (nếu không vướng đơn đang giữ chỗ) hoặc khóa khoảng thời gian bận trên lịch xe.
                 5. Quản lý đơn & Bàn giao: Theo dõi đơn đã xác nhận, tạo & ký hợp đồng, lập biên bản giao nhận (CHECK_IN/CHECK_OUT) và theo dõi doanh thu tại /host/earnings.""");
     }
 
-    @Tool(description = "Tra cứu chính sách thuê xe chính thức và hướng dẫn sử dụng website GoRide (KYC, báo giá, đặt cọc, thanh toán, hủy đơn, hoàn cọc, hợp đồng, bàn giao, hướng dẫn khách thuê và chủ xe).")
+    @Tool(description = "Tra cứu chính sách thuê xe chính thức và hướng dẫn sử dụng website GoRide (xác minh giấy tờ cá nhân, báo giá, đặt cọc, thanh toán, hủy đơn, hoàn cọc, hợp đồng, bàn giao, hướng dẫn khách thuê và chủ xe).")
     public Map<String, String> getRentalPolicies(
             @ToolParam(required = false, description = "Chủ đề cần tra cứu: ALL, KYC_ACCOUNT, BOOKING_DEPOSIT_PRICING, PAYMENT, CANCELLATION_REFUND, CONTRACT_HANDOVER, RENTER_GUIDE, HOST_GUIDE") String topic
     ) {

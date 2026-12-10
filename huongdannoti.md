@@ -101,8 +101,8 @@ Với lệnh `curl.exe` chưa gắn phiên đăng nhập, `HTTP 401` là kết q
 ## 3. Thực hành lần đầu qua trang web
 
 1. Mở [trang đăng nhập](http://localhost:3000/login). Với bộ dữ liệu demo vừa nạp, dùng `0900000004` cho khách thuê, `0900000003` cho chủ xe và mật khẩu `DEMO_SEED_PASSWORD` trong `backend/.env`.
-2. Đăng nhập với khách thuê và tạo một đơn mới cho khung giờ trống. Các đơn mẫu `GORIDE-DEMO-001` đến `GORIDE-DEMO-004` đã hoàn tất và dùng để xem dữ liệu lịch sử. Nếu hệ thống yêu cầu xác minh tài khoản, nộp giấy tờ ở **Hồ sơ** và duyệt KYC tại trang quản trị. Mở đơn vừa tạo rồi bấm **Thanh toán nhanh (Test)** trong môi trường phát triển.
-3. Ghi lại **mã đơn** trên trang chi tiết. Khi thanh toán thử thành công, bàn giao và hợp đồng vẫn theo quy trình hiện có, còn trạng thái đơn chuyển thành **Đã xác nhận**.
+2. Cấu hình VNPay Sandbox theo [README](README.md). Đăng nhập với khách thuê. Nếu giấy tờ cá nhân chưa được duyệt, nộp tại **Hồ sơ** và duyệt ở trang quản trị. Sau đó tạo đơn mới cho khung giờ trống. Các đơn `GORIDE-DEMO-001` đến `GORIDE-DEMO-004` dùng để xem lịch sử.
+3. Ghi lại **mã đơn**, bấm **Thanh toán cọc qua VNPay** trong chi tiết đơn và hoàn tất giao dịch trên Sandbox. Khi GoRide xác nhận cọc, đơn chuyển thành **Đã xác nhận**.
 4. Chờ vài giây rồi mở [trang thông báo](http://localhost:3000/notifications). Kiểm tra thông báo xác nhận cọc và bấm **Đánh dấu đã đọc**. Trang lấy dữ liệu khi mở hoặc tải lại. Nếu đang đứng sẵn ở trang thông báo, hãy tải lại sau khi tạo sự kiện.
 5. Mở cửa sổ ẩn danh và đăng nhập với chủ xe. Truy cập trang thông báo để thấy thông báo dành cho chủ xe của cùng chuyến. Tiêu đề, người nhận và `eventId` của hai thông báo có thể khác nhau. Nếu bạn tạo đơn mới, chủ xe có thể thấy thêm thông báo **Yêu cầu thuê xe mới**.
 6. Muốn kiểm tra request của giao diện, mở DevTools → **Network** → **Fetch/XHR**, tải lại trang rồi chọn request `/api/backend/notifications`. Tab **Response** hiển thị danh sách JSON. Sau khi đánh dấu đã đọc, tìm request `PATCH` có đường dẫn kết thúc bằng `/read` hoặc `/read-all`.
@@ -212,7 +212,7 @@ Dưới đây là hình dạng của bản tin sau khi xác nhận cọc cho **m
 | `CONTRACT_CREATED` / `CONTRACT_AGREED` | Khách thuê khi tạo hợp đồng, bên còn lại khi một bên đồng ý | Web. `CONTRACT_AGREED` có email nếu bật |
 | `HANDOVER_READY` / `HANDOVER_CONFIRMED` | Khách thuê khi cần xác nhận, chủ xe khi khách xác nhận | Web |
 | `PAYOUT_COMPLETED` | Chủ xe | Web và email nếu bật |
-| `REVIEW` / `KYC_REVIEWED` / `ACCOUNT_STATUS` | Chủ xe nhận đánh giá, người được duyệt KYC hoặc người có thay đổi trạng thái tài khoản | Web |
+| `REVIEW` / `KYC_REVIEWED` / `ACCOUNT_STATUS` | Chủ xe nhận đánh giá, người nhận kết quả xác minh giấy tờ cá nhân hoặc người có thay đổi trạng thái tài khoản | Web |
 
 ### 5.2. Khi cần thêm một sự kiện
 
@@ -315,8 +315,8 @@ SMTP không cung cấp việc gửi đúng một lần xuyên qua sự cố mạ
 
 ### Bài 1. Dừng RabbitMQ rồi xác nhận cọc
 
-1. Mở sẵn một đơn mới còn thời gian giữ chỗ. Chỉ dùng môi trường thử và nút thanh toán mô phỏng.
-2. Chạy `docker compose stop rabbitmq`. Trên web bấm **Thanh toán nhanh (Test)**.
+1. Cấu hình VNPay Sandbox và mở một đơn mới còn thời gian giữ chỗ.
+2. Chạy `docker compose stop rabbitmq`. Trên web bấm **Thanh toán cọc qua VNPay** và hoàn tất giao dịch trên Sandbox.
 3. Đơn chuyển thành **Đã xác nhận**. Dùng PostgreSQL ở mục 3 để thấy Outbox `PENDING`. Nếu đợi một lượt relay, `retry_count` sẽ tăng.
 4. Chạy `docker compose start rabbitmq` rồi chờ broker sẵn sàng và đến thời điểm `next_attempt_at`. Chạy lại truy vấn để thấy `PUBLISHED`. Tải lại trang thông báo và kiểm tra MySQL có `PROCESSED`.
 
@@ -359,6 +359,8 @@ SMTP không cung cấp việc gửi đúng một lần xuyên qua sự cố mạ
 | MySQL có thông báo, web trống hoặc lỗi `401`/`502` | Tải lại trang, xác nhận đúng tài khoản, kiểm tra `NOTIFICATION_API_URL`, `NEXT_PUBLIC_DEMO_MODE`, log frontend và JWT chung. `401` thường liên quan phiên đăng nhập, `502` thường liên quan kết nối tới service. |
 | Thông báo có trên web, không có email | Kiểm tra `email_status`, loại sự kiện, email liên hệ tại lúc phát, cấu hình SMTP và thư rác. |
 
+Khi `email_status` là `FAILED`, chạy `docker compose logs --since 15m notification-service` và tìm theo `event_id`. Dòng `SMTP attempt failed` ghi loại lỗi bên trong và mã `smtpCode`, `enhancedStatus` nếu máy chủ SMTP trả về. Log giữ địa chỉ nhận và nội dung phản hồi gốc ngoài phần chẩn đoán.
+
 Tra cứu chi tiết một sự kiện trong PostgreSQL:
 
 ```sql
@@ -379,5 +381,5 @@ WHERE status = 'FAILED' AND event_id = 'EVENT_ID_CUA_BAN';
 
 - Dùng `docker compose stop` để dừng và `docker compose up -d` để chạy lại. Có thể xem log liên tục với `docker compose logs -f backend notification-service rabbitmq`. Nhấn `Ctrl+C` để thoát chế độ xem log.
 - Core dùng Flyway V1 để tạo schema PostgreSQL gồm cả `outbox_events` và V2 để nạp dữ liệu mẫu. Notification Service dùng migration riêng để tạo Inbox và bảng thông báo trên MySQL. Bộ migration gộp của Core dùng cho database mới.
-- PostgreSQL, MySQL và RabbitMQ dùng volume riêng. `down -v` xóa dữ liệu lưu trong các volume của stack, bao gồm các volume khác của dự án như ảnh và KYC. Nếu thực sự cần dựng lại bộ demo, hãy sao lưu và xử lý PostgreSQL, MySQL và RabbitMQ cùng nhau. Dữ liệu thông báo cũ có thể gắn nhầm người nếu giữ MySQL cũ rồi để PostgreSQL mới dùng lại cùng ID.
+- PostgreSQL, MySQL và RabbitMQ dùng volume riêng. `down -v` xóa dữ liệu lưu trong các volume của stack, gồm cả ảnh xe và ảnh giấy tờ cá nhân. Nếu thực sự cần dựng lại bộ demo, hãy sao lưu và xử lý PostgreSQL, MySQL và RabbitMQ cùng nhau. Dữ liệu thông báo cũ có thể gắn nhầm người nếu giữ MySQL cũ rồi để PostgreSQL mới dùng lại cùng ID.
 - Payload của sự kiện quan trọng có thể chứa email liên hệ. Giữ mật khẩu, JWT và payload thật ngoài Git. Dùng tài khoản thử khi thực hành trong RabbitMQ Management.

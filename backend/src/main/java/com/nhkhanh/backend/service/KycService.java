@@ -43,7 +43,7 @@ public class KycService {
                 .map(UserDocument::getDocType)
                 .collect(java.util.stream.Collectors.toSet());
         if (!approvedTypes.containsAll(java.util.Set.of(DocumentType.CITIZEN_ID, DocumentType.DRIVER_LICENSE))) {
-            throw new BookingConflictException("Vui l?ng x?c minh CCCD v? b?ng l?i c?n h?n t?i trang H? s? tr??c khi ??t xe.");
+            throw new BookingConflictException("Vui lòng vào Hồ sơ để xác minh giấy tờ cá nhân trước khi đặt xe. CCCD và bằng lái xe cần còn hạn.");
         }
     }
 
@@ -67,8 +67,7 @@ public class KycService {
                                        LocalDate expiryDate, MultipartFile frontImage, MultipartFile backImage) {
         User user = users.findLockedById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + userId));
-        if (user.getStatus() != UserStatus.ACTIVE
-                || (!user.hasRole(UserRole.RENTER) && !user.hasRole(UserRole.HOST))) {
+        if (user.getStatus() != UserStatus.ACTIVE || !user.getRole().canRentVehicles()) {
             throw new AccessDeniedException("Only active renters and hosts can submit verification documents");
         }
 
@@ -136,10 +135,10 @@ public class KycService {
                 ? request.rejectionReason().strip()
                 : null;
         document.review(reviewer, request.status(), reason, LocalDateTime.now(BUSINESS_ZONE));
-        notifications.create(document.getUser(), "KYC_REVIEWED", "Kết quả xác minh giấy tờ",
+        notifications.create(document.getUser(), "KYC_REVIEWED", "Kết quả xác minh giấy tờ cá nhân",
                 request.status() == VerificationStatus.APPROVED
-                        ? "Giấy tờ xác minh của bạn đã được duyệt."
-                        : "Giấy tờ xác minh của bạn bị từ chối: " + reason,
+                        ? "Giấy tờ cá nhân của bạn đã được duyệt."
+                        : "Một giấy tờ cá nhân của bạn bị từ chối. Lý do từ chối là " + reason,
                 "USER_DOCUMENT", document.getId());
         return UserDocumentResponse.fromEntity(document);
     }

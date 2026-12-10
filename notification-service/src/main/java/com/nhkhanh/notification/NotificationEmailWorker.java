@@ -10,7 +10,6 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.web.util.HtmlUtils;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
@@ -57,17 +56,17 @@ class NotificationEmailWorker {
         boolean sent = false;
         try {
             var event = json.readValue(item.payload(), NotificationEvent.class);
-            var message = new MimeMessageHelper(mail.createMimeMessage(), StandardCharsets.UTF_8.name());
+            var message = new MimeMessageHelper(mail.createMimeMessage(),
+                    MimeMessageHelper.MULTIPART_MODE_MIXED, StandardCharsets.UTF_8.name());
             message.setFrom(from);
             message.setTo(event.recipientEmail());
             message.setSubject(event.title());
-            message.setText("<h1>GoRide</h1><h2>" + HtmlUtils.htmlEscape(event.title())
-                    + "</h2><p>" + HtmlUtils.htmlEscape(event.content()).replace("\n", "<br>")
-                    + "</p>", true);
+            var body = NotificationEmailBody.from(event);
+            message.setText(body.plainText(), body.html());
             mail.send(message.getMimeMessage());
             sent = true;
         } catch (MessagingException | RuntimeException failure) {
-            log.warn("SMTP attempt failed for event {} ({})", item.eventId(), failure.getClass().getSimpleName());
+            log.warn("SMTP attempt failed for event {} ({})", item.eventId(), SmtpFailure.describe(failure));
         }
         jdbc.update("UPDATE inbox_messages SET email_status = ?, email_sent = ? WHERE event_id = ?",
                 sent ? "SENT" : "FAILED", sent, item.eventId());

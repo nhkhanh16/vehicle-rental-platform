@@ -181,12 +181,14 @@ type VehicleForm = Pick<Vehicle, "modelId" | "brandName" | "modelName" | "bodyTy
     featureIds?: number[];
   };
 
-export async function submitHostVehicle(user: User, payload: VehicleForm, id?: number, photo?: File): Promise<Vehicle> {
+export async function submitHostVehicle(user: User, payload: VehicleForm, existing?: Pick<Vehicle, "id" | "licensePlate">, photo?: File): Promise<Vehicle> {
   if (user.role !== "HOST" || user.status !== "ACTIVE") throw new Error("Chỉ tài khoản chủ xe được đăng xe.");
   const plate = (payload.licensePlate ?? "").toUpperCase().replace(/[\s.-]/g, "");
   const licensePlate = payload.licensePlate?.trim();
+  const id = existing?.id;
+  const keepsPlate = existing !== undefined && existing.licensePlate === licensePlate;
   const address = payload.addressText?.trim() ?? "";
-  if (!/^\d{2}[A-Z]{1,2}\d{4,6}$/.test(plate) || !licensePlate || !address ||
+  if ((!keepsPlate && !/^\d{2}[A-Z]{1,2}\d{4,6}$/.test(plate)) || !licensePlate || !address ||
     !payload.district.trim() || !CITIES.includes(payload.city) || !payload.color.trim() ||
     !Number.isInteger(payload.manufactureYear) || payload.manufactureYear < 1990 ||
     payload.manufactureYear > new Date().getFullYear() || !Number.isInteger(payload.currentOdo) ||
@@ -226,7 +228,7 @@ export async function submitHostVehicle(user: User, payload: VehicleForm, id?: n
         imageUrl: imageUrl.startsWith(VEHICLE_IMAGE_PROXY)
           ? VEHICLE_IMAGE_API + imageUrl.slice(VEHICLE_IMAGE_PROXY.length)
           : imageUrl,
-        imageCategory, primary: isPrimary, sortOrder,
+        imageCategory, isPrimary, sortOrder,
       })),
       pricing: payload.pricing,
     };
@@ -249,17 +251,19 @@ export async function submitHostVehicle(user: User, payload: VehicleForm, id?: n
   return withMockStorageLock(() => {
     const vehicles = getAllVehicles();
     const previous = id === undefined ? undefined : ownedVehicle(user, id, vehicles);
-    if (previous && previous.status !== "REJECTED") throw new Error("Chỉ hồ sơ bị từ chối mới có thể chỉnh sửa và gửi lại.");
     if (vehicles.some((vehicle) => vehicle.id !== id && vehicle.licensePlate?.toUpperCase().replace(/[\s.-]/g, "") === plate)) {
       throw new Error("Biển số xe đã được đăng ký.");
     }
     const vehicle: Vehicle = {
-      ...payload, id: previous?.id ?? vehicles.reduce((next, entry) => Math.max(next, entry.id + 1), Date.now()),
+      ...previous, ...payload,
+      id: previous?.id ?? vehicles.reduce((next, entry) => Math.max(next, entry.id + 1), Date.now()),
       hostId: user.id, hostName: user.fullName, hostReputation: user.reputationScore,
       licensePlate: licensePlate.toUpperCase(), city: payload.city,
       addressText: address, district: payload.district.trim(),
       color: payload.color.trim(), description: payload.description.trim(),
-      status: "PENDING", ratingAvg: 0, tripCount: 0,
+      status: !previous || previous.status === "REJECTED" ? "PENDING" : previous.status,
+      rejectionReason: undefined,
+      ratingAvg: previous?.ratingAvg ?? 0, tripCount: previous?.tripCount ?? 0,
     };
     saveToStorage(VEHICLES_KEY, [vehicle, ...vehicles.filter((entry) => entry.id !== id)]);
     return vehicle;

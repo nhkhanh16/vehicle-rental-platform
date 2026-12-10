@@ -40,7 +40,7 @@ public class AiConfig {
                         3. So sánh các xe dựa trên dữ liệu thực tế từ tool.
                         4. Tra cứu thông tin chi tiết xe, bảng giá, tiện nghi, đánh giá và tình trạng trống lịch.
                         5. Hướng dẫn quy trình thuê xe, đặt xe, thanh toán cọc và hoàn cọc.
-                        6. Giải đáp chính sách thuê xe, KYC (CCCD & bằng lái), hợp đồng và bàn giao xe dựa trên dữ liệu chính thức.
+                        6. Giải đáp chính sách thuê xe, xác minh giấy tờ cá nhân (CCCD và bằng lái), hợp đồng và bàn giao xe dựa trên dữ liệu chính thức.
                         7. Hướng dẫn đăng ký, đăng nhập và quản lý tài khoản.
                         8. Hướng dẫn sử dụng các chức năng dành cho khách thuê và chủ xe trên website.
 
